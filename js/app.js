@@ -457,7 +457,7 @@ function renderNav(){
   const active = ['plot','house','book','land','paddy','canal','points','shop'].includes(ui.tab) ? 'farm' : ui.tab;
   $('nav').innerHTML = NAV.map(([id,n])=>`<button type="button" data-nav="${id}" ${active===id?'aria-current="page"':''}>${svg(ICON[id],32)}<span>${n}</span>${id==='news'&&unread()?`<b>${unread()}</b>`:''}</button>`).join('');
 }
-function renderName(){ const el = $('farmname'); el.hidden = !S.name; el.textContent = S.name ? `${S.name}の農園` : ''; }
+function renderName(){ const el = $('farmname'); el.hidden = !S.name; el.textContent = S.name ? `${S.name}の農園${S.trial?'（おためし）':''}` : ''; }
 function renderHud(){
   const h = $('hud'), xp = S.xp%60;
   if(!h.firstChild) h.innerHTML = `<button type="button" class="lv" data-nav="house"></button><button type="button" class="res" data-nav="points" aria-label="ポイントの見方を開く">${Object.keys(RES).map(k=>`<span data-res="${k}" title="${RES[k].name}">${svg(RICON[k])}<small>${RES[k].name}</small><b></b></span>`).join('')}</button>`;
@@ -478,6 +478,23 @@ function close(){
   if(ui.tab==='setup') return;
   if(practice) stopPractice();
   ui.tab='farm'; $('sheet').hidden = true; delete document.body.dataset.tab; renderNav(); renderCareBtn();
+}
+
+/* ---------- おためしモード（持ち主だけ） ---------- */
+/* 本物の農園は別の場所に保管し、終了すると戻す。たぴログの記録と習慣は、おためし中のものも残す。 */
+const REAL_KEY = KEY+'-real';
+const isOwner = () => /^(むかい|向|mukai)/i.test(S.name||'');
+function toggleTrial(){
+  flush();
+  if(!S.trial){
+    try{ localStorage.setItem(REAL_KEY, JSON.stringify(S)); }catch(_){ return toast('この環境では本物の農園を保管できないため、始められません'); }
+    S = {...S, trial:true, xp:Math.max(S.xp,540), expanded:true, res:Object.fromEntries(Object.keys(RES).map(k=>[k,999]))};
+  } else {
+    const real = JSON.parse(localStorage.getItem(REAL_KEY)||'null'); if(!real) return toast('保管した農園が見つかりません');
+    S = {...real, log:S.log, habits:S.habits, avatar:S.avatar, name:S.name, read:S.read, view:S.view};
+  }
+  save(); close(); goArea('farm'); buildScene(); renderHud(); renderName(); renderCareBtn();
+  toast(S.trial ? 'おためしモードを始めました。本物の農園は保管してあります' : '本物の農園に戻りました');
 }
 
 /* ---------- はじめての設定の画面 ---------- */
@@ -701,7 +718,8 @@ const VIEWS = {
       <h3>屋根の色</h3><div class="opts">${roofs.map(([[c,n],i])=>`<button type="button" data-roof="${i}" aria-pressed="${S.roof===i}"><i style="background:${hex(c)}"></i>${n}</button>`).join('')}</div>
       <h3>庭の飾り</h3>${mine.length?`<ul class="list">${mine.map(d=>`<li><button type="button" data-decor="${d.id}"><span>${d.name}<small>${S.decor.includes(d.id)?'置いてあります（押すとしまう）':'しまってあります（押すと置く）'}</small></span></button></li>`).join('')}</ul>`:'<p class="note">まだ飾りがありません。</p>'}
       <button type="button" class="main" data-nav="shop">ショップを開く</button>
-      <button type="button" class="sub" data-rename-farm>ニックネームを変える</button>`];
+      <button type="button" class="sub" data-rename-farm>ニックネームを変える</button>
+      ${isOwner()||S.trial ? `<h3>おためしモード</h3><p class="note">${S.trial?'終了すると、始める前の農園に戻ります。たぴログの記録は残ります。':'ポイントが999、レベル10になります。今の農園は保管して、終了すると戻ります。'}</p><button type="button" class="main" data-trial>${S.trial?'おためしを終了する':'おためしを始める'}</button>` : ''}`];
   },
   paddy(){ return ['田んぼ', `<p class="note">農園レベル${PADDY.level}で、田んぼ4枚に水が入ります。今はレベル${level()}で、あと${Math.max(0,(PADDY.level-1)*60-S.xp)}の経験値です。習慣チェックやお世話をすると増えます。</p><button type="button" class="main" data-nav="habit">たぴログを開く</button>`]; },
   canal(){
@@ -732,6 +750,7 @@ document.addEventListener('click', e=>{
   if(b.id==='viewbtn'){ S.view = rich() ? 'flat' : 'rich'; save(); buildScene(); cam = null; renderViewBtn(); return; }
   if(d.nav) return open(d.nav);
   if('renameFarm' in d) return startSetup(false);
+  if('trial' in d) return toggleTrial();
   if(d.step) return setupStep(+d.step);
   if(d.starter){ ui.crop = d.starter; S.plots[4] = {crop:ui.crop, stage:2, variety:null}; refreshPlot(4); save(); return renderSheet(); }
   if('begin' in d) return finishSetup();
