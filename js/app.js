@@ -220,54 +220,98 @@ function resize(){
 function screenPos(x,y,z){ pv.set(x,y,z).project(camera); return {x:(pv.x+1)/2*VW, y:(1-pv.y)/2*VH, on:pv.z<1}; }
 
 /* ---------- 触る操作 ---------- */
-const ray = new THREE.Raycaster(), ptr = new Map(); let moved = 0;
-function slide(dx, dy){
-  if(!cam) return;
-  const k = cam.dist*0.54/VH, B = LAYOUT[layoutName].bounds, c = Math.cos(yaw), n = Math.sin(yaw);
-  pan.x = Math.max(B.x[0]*0.8, Math.min(B.x[1]*0.8, pan.x - k*(dx*c + dy*n*1.4)));
-  pan.z = Math.max(-6, Math.min(7, pan.z - k*(dy*c*1.4 - dx*n)));
+/* 地図アプリと同じ考え方：指の下にある地面の点が、そのまま指に付いてくる。 */
+const ray = new THREE.Raycaster(), ptr = new Map();
+let moved = 0, multi = false, dragging = false, gest = null, trail = [], downLabel = null;
+const fling = {on:false, x:0, y:0, vx:0, vy:0};
+const clamp = (v,a,b) => Math.max(a, Math.min(b, v));
+/* 今の設定どおりにカメラをすぐ置く（指の操作中は遅らせない） */
+function placeCamera(){
+  camera.setViewOffset(VW,VH,cam.ox,cam.oy,VW,VH); camera.updateProjectionMatrix();
+  place(camera, cam.tx,cam.tz,cam.dist,cam.pitch,cam.yaw);
 }
-let multi = false; /* 指2本を使ったら、全部離すまで移動はしない */
-canvas.addEventListener('pointerdown', e=>{
-  Object.assign(fling,{x:0,y:0,on:false,at:performance.now()});
-  if(!ptr.size){ moved = 0; multi = false; }
-  ptr.set(e.pointerId,{x:e.clientX,y:e.clientY}); canvas.setPointerCapture(e.pointerId);
-  if(ptr.size>1) multi = true;
-});
+function snap(){ cam = {...cameraGoal()}; placeCamera(); }
+/* 画面の点の真下にある地面の位置 */
+function groundAt(x,y){
+  ray.setFromCamera({x:x/VW*2-1, y:-(y/VH)*2+1}, camera);
+  const o = ray.ray.origin, d = ray.ray.direction;
+  return d.y < -0.03 ? {x:o.x - d.x*o.y/d.y, z:o.z - d.z*o.y/d.y} : null;
+}
+/* 画面の真ん中が、農園と田んぼの外へ出ないようにする */
+function keepInside(){
+  snap();
+  const B = LAYOUT[layoutName].bounds, c = groundAt(VW/2, VH/2); if(!c) return;
+  pan.x += clamp(c.x, B.x[0], B.x[1]) - c.x; pan.z += clamp(c.z, B.back+4, PADDY_AT.z) - c.z;
+}
+/* 地面の点 a が画面の (x,y) に来るように景色をずらす */
+function pull(a, x, y){
+  const b = a && groundAt(x,y); if(!b) return;
+  const dx = a.x-b.x, dz = a.z-b.z, k = Math.min(1, 6/(Math.hypot(dx,dz)||1));
+  pan.x += dx*k; pan.z += dz*k; keepInside(); snap();
+}
+function setZoom(z){ zoom = clamp(z, 0.3, 1.5); }
 /* 2本の指の、間の距離・角度・中心 */
 function pair(){
   const [a,b] = [...ptr.values()];
   return {d:Math.hypot(b.x-a.x,b.y-a.y), a:Math.atan2(b.y-a.y,b.x-a.x), x:(a.x+b.x)/2, y:(a.y+b.y)/2};
 }
-/* 開く・閉じるで拡大縮小。立体の見え方では、ひねるか横で回転、上下で傾き。 */
-function twoFingers(was, now){
-  if(was.d>20 && now.d>20) zoom = Math.max(0.4, Math.min(1.25, zoom*was.d/now.d));
-  if($('sheet').hidden && rich()){
-    const turn = Math.atan2(Math.sin(now.a-was.a), Math.cos(now.a-was.a));
-    yaw = Math.max(-1.25, Math.min(1.25, yaw + turn - (now.x-was.x)*0.006)); avatar.view = yaw;
-    tilt = Math.max(-12, Math.min(30, tilt + (now.y-was.y)*0.2));
-  } else if($('sheet').hidden) slide(now.x-was.x, now.y-was.y);
+/* 2本の指を横に並べて一緒に上下させると傾き。それ以外は、拡大縮小・回転・移動。 */
+function gestureKind(){
+  const [a,b] = [...ptr.values()];
+  const ax = a.x-a.sx, ay = a.y-a.sy, bx = b.x-b.sx, by = b.y-b.sy, la = Math.hypot(ax,ay), lb = Math.hypot(bx,by);
+  if(Math.min(la,lb)<8 && Math.max(la,lb)<40) return null;
+  const level = Math.abs(Math.sin(Math.atan2(b.sy-a.sy, b.sx-a.sx))) < 0.6;
+  return level && ay*by>0 && Math.abs(ay)>Math.abs(ax)*1.3 && Math.abs(by)>Math.abs(bx)*1.3 ? 'tilt' : 'map';
 }
-canvas.addEventListener('pointermove', e=>{
+function down(e){
+  fling.on = false;
+  if(!ptr.size){ moved = 0; multi = false; trail = []; downLabel = e.target.closest?.('#labels button') || null; }
+  ptr.set(e.pointerId,{x:e.clientX, y:e.clientY, sx:e.clientX, sy:e.clientY});
+  try{ canvas.setPointerCapture(e.pointerId); }catch(_){}
+  if(ptr.size===2){ multi = true; for(const p of ptr.values()){ p.sx = p.x; p.sy = p.y; } gest = {kind:null, turn:0}; }
+}
+function move(e){
   const p = ptr.get(e.pointerId); if(!p) return;
-  const was = ptr.size===2 ? pair() : null;
-  const dx = e.clientX-p.x, dy = e.clientY-p.y; p.x=e.clientX; p.y=e.clientY; moved += Math.abs(dx)+Math.abs(dy);
-  if(was){ dragging = true; twoFingers(was, pair()); return; }
-  if(multi) return;
-  if(moved>6 && $('sheet').hidden){
-    dragging = true; drag(dx, dy);
-    const now = performance.now(), gap = Math.max(8, now-fling.at); fling.at = now;
-    const cap = v => Math.max(-600, Math.min(600, v)); /* 勢いがつきすぎないように */
-    fling.x = cap(fling.x*0.3 + dx/gap*700); fling.y = cap(fling.y*0.3 + dy/gap*700);
+  const was = ptr.size===2 ? pair() : null, px = p.x, py = p.y;
+  p.x = e.clientX; p.y = e.clientY; moved += Math.abs(p.x-px)+Math.abs(p.y-py);
+  if(!cam) return;
+  const free = $('sheet').hidden;
+  if(was){
+    const now = pair(); gest.kind = gest.kind || gestureKind(); if(!gest.kind) return;
+    dragging = true;
+    if(gest.kind==='tilt'){ if(free && rich()){ tilt = clamp(tilt + (now.y-was.y)*0.22, -12, 30); snap(); } return; }
+    const anchor = free ? groundAt(was.x, was.y) : null;
+    if(was.d>20 && now.d>20) setZoom(zoom*was.d/now.d);
+    const turn = Math.atan2(Math.sin(now.a-was.a), Math.cos(now.a-was.a)); gest.turn += turn;
+    if(free && rich() && Math.abs(gest.turn)>0.14){ yaw = clamp(yaw+turn, -1.6, 1.6); avatar.view = yaw; }
+    snap(); pull(anchor, now.x, now.y);
+    return;
   }
-});
-/* 指の動きの分だけ、景色を上下左右に移動する。向きは変えない。 */
-function drag(dx, dy){ slide(dx, dy); }
-let dragging = false; const fling = {x:0, y:0, at:0, on:false};
-const up = e => { const was = ptr.has(e.pointerId); ptr.delete(e.pointerId);
-  if(!ptr.size){ fling.on = dragging && !multi && e.type==='pointerup' && performance.now()-fling.at<90; dragging = false; } if(was && !multi && e.type==='pointerup' && moved<9) tap(e.clientX,e.clientY); };
-canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up);
-canvas.addEventListener('wheel', e=>{ e.preventDefault(); zoom = Math.max(0.4, Math.min(1.25, zoom*(1+e.deltaY*0.001))); }, {passive:false});
+  if(multi || !free || moved<6) return;
+  if(!dragging){ dragging = true; snap(); }
+  pull(groundAt(px,py), p.x, p.y);
+  trail.push({t:performance.now(), x:p.x, y:p.y});
+  while(trail.length>2 && trail[trail.length-1].t-trail[0].t > 100) trail.shift();
+}
+function up(e){
+  if(!ptr.has(e.pointerId)) return;
+  ptr.delete(e.pointerId);
+  if(ptr.size) return;
+  const lifted = e.type==='pointerup', a = trail[0], b = trail[trail.length-1];
+  /* 払うように離したら、そのまま少し滑る */
+  if(lifted && !multi && dragging && trail.length>1 && performance.now()-b.t<80){
+    const s = Math.max(16, b.t-a.t)/1000;
+    Object.assign(fling, {on:true, x:b.x, y:b.y, vx:clamp((b.x-a.x)/s,-1800,1800), vy:clamp((b.y-a.y)/s,-1800,1800)});
+  }
+  dragging = false;
+  if(lifted && !multi && moved<9){
+    const id = downLabel?.dataset.go;
+    if(id) go({basket:'storage'}[id]||id); else tap(e.clientX,e.clientY);
+  }
+}
+for(const el of [canvas, $('labels')]){ el.addEventListener('pointerdown', down); el.addEventListener('pointermove', move); }
+for(const el of [canvas, $('labels')]){ el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up); }
+canvas.addEventListener('wheel', e=>{ e.preventDefault(); setZoom(zoom*(1+e.deltaY*0.001)); }, {passive:false});
 function tap(x,y){
   if(ui.tab==='setup') return;
   ray.setFromCamera({x:x/VW*2-1, y:-(y/VH)*2+1}, camera);
@@ -846,7 +890,7 @@ addEventListener('keydown', e=>{ if(e.key!=='Escape') return; if($('viewer')) $(
 /* ---------- 名札 ---------- */
 const TAGS = [['house','わたしの家',4.9],['board','掲示板',2.3],['deck','セルフケア',0.9],['basket','保管庫',1.7],['shop','ショップ',3.6]];
 $('labels').innerHTML = TAGS.map(([id,n])=>`<button type="button" data-go="${id}">${n}</button>`).join('');
-$('labels').addEventListener('click', e=>{ const b = e.target.closest('button'); if(b) go({basket:'storage'}[b.dataset.go]||b.dataset.go); });
+$('labels').addEventListener('click', e=>{ const b = e.target.closest('button'); if(b && !e.detail) go({basket:'storage'}[b.dataset.go]||b.dataset.go); });
 function updateLabels(){
   const L = LAYOUT[layoutName], show = $('sheet').hidden;
   [...$('labels').children].forEach((el,i)=>{
@@ -889,9 +933,10 @@ function frame(now){
   notice.visible = unread()>0;
   notice.position.y = 2.35 + Math.sin(clock*2.4)*0.12; notice.rotation.y = Math.sin(clock*1.3)*0.3;
   if(fling.on){
-    if($('sheet').hidden) drag(fling.x*dt, fling.y*dt);
-    const slow = Math.exp(-dt*8); fling.x *= slow; fling.y *= slow;
-    if(Math.hypot(fling.x, fling.y)<25) fling.on = false;
+    if($('sheet').hidden && cam) pull(groundAt(fling.x, fling.y), fling.x+fling.vx*dt, fling.y+fling.vy*dt);
+    else fling.on = false;
+    const slow = Math.exp(-dt*4.5); fling.vx *= slow; fling.vy *= slow;
+    if(Math.hypot(fling.vx, fling.vy)<30) fling.on = false;
   }
   updateCamera(dt); updateLabels();
   if(tick++%3===0) renderer.shadowMap.needsUpdate = true;

@@ -261,3 +261,4 @@ body[data-tab] #canalbtn{display:none}
 
 /* 指で押すときの待ちや、二度押しの拡大を防ぐ */
 button,#labels{touch-action:manipulation}
+#labels button{touch-action:none}
