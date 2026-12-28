@@ -251,3 +251,8 @@ body[data-tab=setup] .sheethead{min-height:52px}
 .pair button{margin:0}
 .main:disabled{opacity:.45;cursor:default}
 @media (min-width:900px){ body[data-tab=setup] #sheet{bottom:16px;top:16px} }
+
+/* 田んぼへの移動 */
+#areabtn{position:fixed;right:8px;top:calc(102px + var(--safet));background:#e8f6fb;border-radius:18px;padding:5px 13px;font-size:12px;font-weight:700;box-shadow:0 3px 0 #5a9fb8}
+body[data-tab] #areabtn{display:none}
+body[data-tab=paddy] #sheet{height:38%}

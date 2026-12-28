@@ -436,9 +436,54 @@ function clutter(b, win, L, name){
   }
 }
 
+/* 田んぼ：農園の手前に橋でつながる土地。中心は景色を作るときに決める。 */
+const PADDY_AT = {x:0, z:0};
+function paddyLand(b, win, edge, open, season){
+  const cx = PADDY_AT.x, cz = PADDY_AT.z, winter = season==='winter';
+  b.box(winter?0xcfe3c8:0x86bd55, cx,-0.5,cz, 9.0,1.0,8.0,0.2);
+  b.box(0xc99565, cx,-1.5,cz, 8.8,1.2,7.8,0.2, {dark:0.4, tex:'dirt'});
+  for(let x=-4.3;x<=4.31;x+=0.86) for(const s of [-1,1]) b.ball(0x6cb34a, cx+x,-0.04,cz+s*3.95, 0.55,0.14,0.26);
+  for(let z=-3.5;z<=3.51;z+=0.875) for(const s of [-1,1]) b.ball(0x6cb34a, cx+s*4.45,-0.04,cz+z, 0.26,0.14,0.55);
+  for(let z=edge-0.5; z<=cz-3.6; z+=0.34) b.box(0xc48d55, cx,0.09,z, 1.5,0.12,0.3,0.04, {tex:'wood'});
+  for(const s of [-1,1]){ b.rod(0x8a5c35,[cx+s*0.75,0,edge-0.4],[cx+s*0.75,0.55,edge-0.4],0.07); b.rod(0x8a5c35,[cx+s*0.75,0,cz-3.7],[cx+s*0.75,0.55,cz-3.7],0.07); b.rod(0xa8743f,[cx+s*0.75,0.45,edge-0.4],[cx+s*0.75,0.45,cz-3.7],0.04); }
+  for(const [dx,dz] of [[-3.95,-3.1],[3.95,-3.1],[-3.95,3.1],[3.95,3.1],[-3.95,0],[2.2,3.55],[-2.2,3.55]]) hydrangea(b, cx+dx, cz+dz, 0.55);
+  b.push([cx+3.85,0,cz]); win.push([cx+3.85,0,cz]); DECOR_BUILD.scarecrow(b, win); b.pop(); win.pop();
+  lantern(b, win, cx-1.3, cz-3.55);
+  if(!open){
+    /* 水を張る前の乾いた土と、縄の囲い */
+    for(const sx of [-1,1]) for(const sz of [-1,1]){
+      const x = cx+sx*1.75, z = cz+sz*1.62;
+      b.box(0xb08a62, x,0.03,z, 2.9,0.06,2.7,0.02, {tex:'dirt'});
+      for(const a of [-1,1]) for(const c of [-1,1]) b.rod(0x9a6a40,[x+a*1.35,0,z+c*1.25],[x+a*1.35,0.4,z+c*1.25],0.06);
+      for(const c of [-1,1]){ b.rod(0xe0c593,[x-1.35,0.3,z+c*1.25],[x+1.35,0.3,z+c*1.25],0.025); b.rod(0xe0c593,[x+c*1.35,0.3,z-1.25],[x+c*1.35,0.3,z+1.25],0.025); }
+    }
+  }
+}
+function buildPaddy(wet){
+  const g = new THREE.Group();
+  const mud = new THREE.Mesh(new THREE.BoxGeometry(2.9,0.08,2.7), new THREE.MeshLambertMaterial({map:soilTexture(), color: wet?0x9a8578:0xffffff}));
+  mud.position.y = 0.02; mud.receiveShadow = true; g.add(mud); g.userData.soil = mud;
+  const water = new THREE.Mesh(new THREE.PlaneGeometry(2.9,2.7), new THREE.MeshPhongMaterial({color:0x56b4e0, specular:0xffffff, shininess:90, transparent:true, opacity:0.58, depthWrite:false}));
+  water.rotation.x = -Math.PI/2; water.position.y = 0.12; g.add(water);
+  const b = new Batch();
+  for(const s of [-1,1]){ b.box(0x9b7248, 0,0.11,s*1.48, 3.25,0.22,0.26,0.08, {tex:'dirt'}); b.box(0x9b7248, s*1.55,0.11,0, 0.24,0.22,2.7,0.08, {tex:'dirt'}); }
+  const R = rng(9);
+  for(let i=0;i<26;i++){ const s = R()<0.5?-1:1, side = R()<0.5; const x = side ? (R()-0.5)*3 : s*1.55, z = side ? s*1.48 : (R()-0.5)*2.7;
+    for(let k=0;k<3;k++) b.leaf(0x6fb443, [x,0.21,z], 0.15, k*2.1+i, 0.9, {wide:0.18, sway:0.3}); }
+  g.add(b.group());
+  return g;
+}
+/* 実った田んぼに来るスズメ */
+function sparrow(){
+  const b = new Batch();
+  b.ball(0xa06b3f,0,0,0,0.13,0.11,0.17); b.ball(0x8a5530,0,0.11,0.1,0.09,0.09,0.09); b.ball(0xf1e2c4,0,-0.03,0.05,0.09,0.08,0.11);
+  b.add(G.cone(8),0x4a3524,{pos:[0,0.1,0.21],rot:[Math.PI/2,0,0],scale:[0.03,0.08,0.03]}); b.box(0x7a4a2a,0,0.04,-0.2,0.08,0.03,0.14,0.01);
+  return b.group();
+}
+
 /* 景色一式を組み立てる */
 function buildScenery(layoutName, opts){
-  const L = LAYOUT[layoutName], {season, roof, decor, expanded, groundSize, rich} = opts;
+  const L = LAYOUT[layoutName], {season, roof, decor, expanded, groundSize, rich, paddy} = opts;
   const root = new THREE.Group(), b = new Batch(), win = new Batch(), hits = [];
   const hit = (id, x,y,z, w,h,d) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w,h,d), new THREE.MeshBasicMaterial({visible:false})); m.position.set(x,y,z); m.userData.hit = id; root.add(m); hits.push(m); };
 
@@ -498,6 +543,12 @@ function buildScenery(layoutName, opts){
 
   for(const id of decor){ const [x,z] = L.decor[id]; b.push([x,0,z]); win.push([x,0,z]); DECOR_BUILD[id](b, win); b.pop(); win.pop(); }
 
+  /* 田んぼの土地 */
+  const edge = B.back+D;
+  PADDY_AT.x = layoutName==='portrait' ? -0.6 : -0.8; PADDY_AT.z = edge+5.2;
+  paddyLand(b, win, edge, paddy, season);
+  if(!paddy) hit('paddyland', PADDY_AT.x,0.4,PADDY_AT.z, 6.5,0.8,6);
+
   /* 茂み・草・石・手前の丸太 */
   const R = rng(77);
   const busy = (x,z) => ['house','shed','shop','board','deck','basket','flowers','land','field'].some(k=>{ const [ax,az]=L[k]; const r = k==='field'?4.4:k==='house'||k==='deck'?3:1.8; return Math.abs(x-ax)<r && Math.abs(z-az)<r; });
@@ -523,6 +574,7 @@ function buildScenery(layoutName, opts){
 /* 畑の区画の位置 */
 function plotPos(layoutName, i){
   const [fx,fz] = LAYOUT[layoutName].field;
+  if(i>=PADDY.first){ const k = i-PADDY.first; return [PADDY_AT.x + (k%2?1.75:-1.75), PADDY_AT.z + (k<2?-1.62:1.62)]; }
   return [fx + ((i%3)-1)*PLOT_GAP, fz + (((i/3)|0)-1)*PLOT_GAP];
 }
 function buildPlot(wet, season, rich){

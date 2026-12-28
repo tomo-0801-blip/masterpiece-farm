@@ -231,9 +231,28 @@ const PLANTS = {
   }
 };
 
+/* 稲は田んぼに列で植える。0=植えた苗 … 5=黄金色の穂。 */
+function riceField(b, stage){
+  const H = [0.2,0.3,0.48,0.62,0.68,0.66][stage], green = [0x8fd04a,0x7cc43e,0x5cae36,0x5cae36,0x7fb640,0xd9b23c][stage];
+  const R = rng(31);
+  for(let i=0;i<5;i++) for(let j=0;j<5;j++){
+    const x = (i-2)*0.45+(R()-0.5)*0.06, z = (j-2)*0.4+(R()-0.5)*0.06, n = stage<2 ? 3 : 5;
+    for(let k=0;k<n;k++){
+      const a = k*TAU/n+R(), lean = stage<2 ? 0.05 : 0.09+R()*0.04, h = H*(0.82+R()*0.3);
+      const top = [x+Math.sin(a)*lean, h, z+Math.cos(a)*lean];
+      b.rod(green, [x,0,z], top, 0.028, 0.012, {sway:0.3});
+      if(stage>=3 && k%2===0){
+        const ripe = stage===5, ear = [top[0]+Math.sin(a)*(ripe?0.1:0.03), top[1]+(ripe?-0.07:0.08), top[2]+Math.cos(a)*(ripe?0.1:0.03)];
+        b.rod(ripe?0xf2b92e:0xc8dc7a, top, ear, 0.045, 0.028, {sway:0.4});
+        if(stage===4) b.ball(0xfffbe8, ear[0],ear[1],ear[2], 0.02,0.02,0.02, {sway:0.4});
+      }
+    }
+  }
+}
 function buildPlant(cropId, stage, varietyId){
   const b = new Batch(), v = VARIETIES.find(x=>x.id===varietyId);
-  if(stage===0) seedMound(b, {pumpkin:0xfff1cf, corn:0xf5c84a, potato:0xc9985c}[cropId]);
+  if(cropId==='rice') riceField(b, stage);
+  else if(stage===0) seedMound(b, {pumpkin:0xfff1cf, corn:0xf5c84a, potato:0xc9985c}[cropId]);
   else if(stage===1) sprout(b);
   else PLANTS[cropId](b, stage, v ? v.color : undefined);
   return b.group();
@@ -253,6 +272,7 @@ function buildProduce(cropId, varietyId){
     case 'eggplant': b.ball(c(0x532a7d),0,-0.06,0,0.13,0.15,0.13,{gloss:true}); b.ball(c(0x532a7d),0,0.07,0,0.09,0.15,0.09,{gloss:true}); calyx(b,0,0.21,0,0.13,0x4f6b3a); break;
     case 'cabbage': b.ball(c(0xb9dc8a),0,0,0,0.2,0.18,0.2); for(const a of [0,2.1,4.2]) b.leaf(0x7fb866,[0,-0.17,0],0.3,a,0.9,{wide:0.6,cup:0.5}); break;
     case 'strawberry': b.ball(c(0xe8293f),0,0.03,0,0.13,0.1,0.13,{gloss:true}); b.add(G.cone(12),c(0xe8293f),{pos:[0,-0.08,0],rot:[Math.PI,0,0],scale:[0.122,0.15,0.122],gloss:true,dark:0}); calyx(b,0,0.13,0,0.13); break;
+    case 'rice': b.ball(0xd9bd84,0,0,0,0.17,0.19,0.15); b.ball(0xc9a96e,0,0.19,0,0.07,0.06,0.06); b.box(0xfff6e0,0,-0.02,0.14,0.14,0.11,0.03,0.01); break;
     case 'apple': b.ball(c(0xd9322b),0,0,0,0.18,0.17,0.18,{gloss:true}); stem(0.14); b.leaf(LEAF,[0.02,0.2,0],0.14,1.4,0.2); break;
   }
   return b.group(true,false);

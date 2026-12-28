@@ -28,6 +28,9 @@ const DEFAULT_HABITS = [
 const GOALS = { perDay:3, weekDays:5, monthDays:16 };
 
 const STAGES = ['種','発芽','苗','成長','開花・結実','収穫'];
+/* 田んぼ。区画の番号は畑（0〜11）のあとに続ける。 */
+const PADDY = {level:5, first:12, count:4};
+const RICE_STAGES = ['田植え','根づき','青い稲','出穂','開花','稲刈り'];
 /* 次の段階へ進むお世話の材料 */
 const CARE_COST = [ {water:1}, {sun:1}, {water:1, fert:1}, {sun:1, water:1}, {fert:1, water:1} ];
 const PLANT_COST = {seed:1, soil:1};
@@ -36,7 +39,7 @@ const CROPS = {
   tomato:{name:'トマト', coin:30}, carrot:{name:'ニンジン', coin:25}, broccoli:{name:'ブロッコリー', coin:30},
   potato:{name:'ジャガイモ', coin:25}, pumpkin:{name:'カボチャ', coin:45}, corn:{name:'トウモロコシ', coin:40},
   eggplant:{name:'ナス', coin:30}, cabbage:{name:'キャベツ', coin:30}, strawberry:{name:'イチゴ', coin:35},
-  apple:{name:'リンゴ', coin:60}
+  apple:{name:'リンゴ', coin:60}, rice:{name:'お米', coin:60}
 };
 /* 品種。rare は週の目標で、season はその季節だけ植えられる。追加はここに1行足す。 */
 const VARIETIES = [

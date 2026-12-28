@@ -24,6 +24,11 @@ function save(){ try{ localStorage.setItem(KEY, JSON.stringify(S)); }catch(_){ c
 const day = (k=today()) => S.log[k] || (S.log[k] = {done:[], rewarded:[], care:[], lesson:false, memo:''});
 const level = () => Math.floor(S.xp/60)+1;
 const plotCount = () => S.expanded ? 12 : 9;
+const paddyOpen = () => level() >= PADDY.level;
+const isPaddy = i => i >= PADDY.first;
+/* 今使える区画の番号（畑と田んぼ） */
+const activePlots = () => [...Array(plotCount()).keys(), ...(paddyOpen() ? [...Array(PADDY.count).keys()].map(k=>PADDY.first+k) : [])];
+const stagesOf = p => p.crop==='rice' ? RICE_STAGES : STAGES;
 const seasonNow = () => { const m = new Date().getMonth()+1; return m>=3&&m<=5?'spring':m>=6&&m<=8?'summer':m>=9&&m<=11?'autumn':'winter'; };
 const timeNow = () => { const h = new Date().getHours(); return h>=5&&h<10?'morning':h>=10&&h<16?'day':h>=16&&h<19?'evening':'night'; };
 let preview = {season:null, time:null};
@@ -81,13 +86,13 @@ function buildScene(){
     L.shop = rich() ? L.base.shop : layoutName==='portrait' ? [0.6,8.8] : [7.6,-4.4];
     L.decor.fountain = rich() && layoutName==='landscape' ? [-10,1.4] : L.base.fountain; }
   if(scenery){ scenery.root.traverse(o=>{ if(o.isMesh){ o.geometry.dispose(); if(o.material.map && o.material.map !== soilTexture()) o.material.map.dispose(); } }); scene.remove(scenery.root); }
-  scenery = buildScenery(layoutName, {season:season(), roof:ROOFS[S.roof][0], decor:S.decor, expanded:S.expanded, rich:rich(), groundSize: Math.min(innerWidth,innerHeight)<700?1536:2048});
+  scenery = buildScenery(layoutName, {season:season(), roof:ROOFS[S.roof][0], decor:S.decor, expanded:S.expanded, paddy:paddyOpen(), rich:rich(), groundSize: Math.min(innerWidth,innerHeight)<700?1536:2048});
   scene.add(scenery.root);
-  plotGroups.forEach(g=>scene.remove(g)); plotGroups = []; plantGroups = [];
-  for(let i=0;i<plotCount();i++){
-    const [x,z] = plotPos(layoutName,i), g = buildPlot(S.wet[i]===today(), season(), rich());
-    g.position.set(x,0,z); scene.add(g); plotGroups.push(g);
-    const hitbox = new THREE.Mesh(new THREE.BoxGeometry(2,1,2), new THREE.MeshBasicMaterial({visible:false}));
+  plotGroups.forEach(g=>g&&scene.remove(g)); plotGroups = []; plantGroups = [];
+  for(const i of activePlots()){
+    const [x,z] = plotPos(layoutName,i), g = isPaddy(i) ? buildPaddy(S.wet[i]===today()) : buildPlot(S.wet[i]===today(), season(), rich());
+    g.position.set(x,0,z); scene.add(g); plotGroups[i] = g;
+    const hitbox = new THREE.Mesh(isPaddy(i) ? new THREE.BoxGeometry(3,1,2.8) : new THREE.BoxGeometry(2,1,2), new THREE.MeshBasicMaterial({visible:false}));
     hitbox.position.set(0,0.4,0); hitbox.userData.hit = 'plot:'+i; g.add(hitbox);
     refreshPlot(i);
   }
@@ -111,7 +116,8 @@ function refreshPlot(i){
   g.userData.soil.material.color.set(S.wet[i]===today() ? 0x8d7a70 : 0xffffff);
   if(!p) return;
   const plant = buildPlant(p.crop, p.stage, p.variety);
-  plant.position.y = rich() ? 0.5 : 0.2; plant.scale.setScalar(1.15); g.add(plant); plantGroups[i] = plant;
+  plant.position.y = isPaddy(i) ? 0.07 : rich() ? 0.5 : 0.2; plant.scale.setScalar(1.15); g.add(plant); plantGroups[i] = plant;
+  if(isPaddy(i) && p.stage===5){ const bird = sparrow(); bird.position.set(i%2?0.9:-0.9, 0.34, 1.28); bird.rotation.y = i*1.7; plant.add(bird); }
 }
 function refreshBasket(){
   disposeGroup(basketGroup); basketGroup = new THREE.Group(); scene.add(basketGroup);
@@ -124,7 +130,7 @@ function refreshBasket(){
 }
 
 /* ---------- カメラ ---------- */
-let pan = {x:0,z:0}, zoom = 1, cam = null;
+let pan = {x:0,z:0}, zoom = 1, cam = null, area = 'farm';
 const tmpCam = new THREE.PerspectiveCamera(30,1,1,260), pv = new THREE.Vector3();
 function freeArea(){
   const sh = $('sheet');
@@ -162,6 +168,12 @@ function cameraGoal(){
   const focus = !$('sheet').hidden && (ui.tab==='avatar' || ui.tab==='setup' || (ui.tab==='care' && ui.careId) || ui.tab==='plot');
   if(focus && ui.tab!=='plot' && !(ui.tab==='setup' && ui.step===3)) pitch = 22*Math.PI/180;
   let tx, tz, dist, look, sx, sy;
+  if(!focus && area==='paddy' && ui.tab!=='setup'){
+    const wide = VW>=900, h = wide ? VH-190 : free.h-200;
+    dist = Math.max(9.8*VW/(free.w*asp), 8.6*VH/Math.max(200,h))/(2*T) * zoom;
+    pitch = 46*Math.PI/180;
+    return {tx:PADDY_AT.x+pan.x, tz:PADDY_AT.z+pan.z, dist, pitch, yaw, ox:VW/2 - free.w/2, oy:VH/2 - (wide ? VH/2 : free.h/2+40)};
+  }
   if(!focus && rich()){
     const f = richFit(pitch), open = !$('sheet').hidden;
     tmpCam.fov=30; tmpCam.aspect=asp; tmpCam.updateProjectionMatrix();
@@ -170,7 +182,7 @@ function cameraGoal(){
   }
   if(focus){
     let fx, fz, fy, tall;
-    if(ui.tab==='plot' || (ui.tab==='setup' && ui.step===3)){ const [x,z] = plotPos(layoutName, ui.tab==='setup' ? 4 : ui.plot); fx=x; fz=z+0.3; fy=0.8; tall=4.6; }
+    if(ui.tab==='plot' || (ui.tab==='setup' && ui.step===3)){ const [x,z] = plotPos(layoutName, ui.tab==='setup' ? 4 : ui.plot); fx=x; fz=z+0.3; fy=0.8; tall = ui.tab==='plot' && isPaddy(ui.plot) ? 5.6 : 4.6; }
     else { fx = avatar.root.position.x; fz = avatar.root.position.z; fy = 1.15; tall = ui.tab==='care' ? 3.7 : 2.75; }
     dist = tall*(VH/Math.max(180,free.h-70))/(2*T);
     tx = fx; tz = fz; look = [fx,fy,fz]; sx = free.w/2; sy = 60 + (free.h-60)/2;
@@ -229,13 +241,13 @@ function tap(x,y){
   if(ui.tab==='setup') return;
   ray.setFromCamera({x:x/VW*2-1, y:-(y/VH)*2+1}, camera);
   if(ray.intersectObject(avatar.root,true).length){ open('avatar'); return; }
-  const hits = ray.intersectObjects([...scenery.hits, ...plotGroups.flatMap(g=>g.children.filter(c=>c.userData.hit))], false);
+  const hits = ray.intersectObjects([...scenery.hits, ...plotGroups.filter(Boolean).flatMap(g=>g.children.filter(c=>c.userData.hit))], false);
   if(hits.length) go(hits[0].object.userData.hit);
   else if(!$('sheet').hidden) close();
 }
 function go(id){
   if(id.startsWith('plot:')) return open('plot', {plot:+id.slice(5)});
-  open({house:'house', flowers:'house', board:'news', shop:'shop', deck:'care', storage:'book', land:'land'}[id]);
+  open({house:'house', flowers:'house', board:'news', shop:'shop', deck:'care', storage:'book', land:'land', paddyland:'paddy'}[id]);
 }
 
 /* ---------- 演出 ---------- */
@@ -275,8 +287,12 @@ function burst(pos, color, n, rise){
 let growing = [], flights = [];
 function addXp(n){
   const before = level(); S.xp += n;
-  if(level()>before){ toast(`農園レベル${level()}になりました。新しい着せ替えを確かめてみてください`); avatar.anim==='idle' && avatar.play('joy',1.8); }
-  renderHud();
+  if(level()>before){
+    const paddy = before < PADDY.level && paddyOpen();
+    toast(paddy ? `農園レベル${level()}になりました。田んぼが使えるようになりました` : `農園レベル${level()}になりました。新しい着せ替えを確かめてみてください`); avatar.anim==='idle' && avatar.play('joy',1.8);
+    if(paddy) setTimeout(()=>{ buildScene(); if(ui.tab==='paddy') close(); else renderSheet(); renderCareBtn(); }, 0);
+  }
+  save(); renderHud();
 }
 
 /* ---------- お世話・植える・収穫 ---------- */
@@ -294,6 +310,8 @@ function pump(){
   if(busy || !queue.length) return;
   busy = true;
   const job = current = queue.shift(), [x,z] = plotPos(layoutName, job.i);
+  const at = avatar.root.position;
+  if(Math.hypot(at.x-x, at.z-z) > 7) at.set(x+1.6, 0, z+1.9); /* 遠いときは近くまで移してから歩く */
   avatar.walkTo(x+0.35, z+1.25, ()=>{
     avatar.facing = Math.PI + 0.35;
     if(job.anim==='water') setTimeout(()=>burst({x,y:1.3,z}, 0x6cc4ff, 34, false), 250);
@@ -308,14 +326,14 @@ function care(i){
     refreshPlot(i); if(plantGroups[i]){ plantGroups[i].scale.setScalar(0.86); growing.push({g:plantGroups[i], t:0}); }
     const [x,z] = plotPos(layoutName,i); burst({x,y:0.5,z}, 0xfff3a0, 22, true);
     addXp(4); renderSheet(); renderCareBtn();
-    if(p.stage===5) toast(`${cropName(p)}が収穫できるようになりました`);
+    if(p.stage===5) toast(isPaddy(i) ? '稲が実りました。稲刈りができます' : `${cropName(p)}が収穫できるようになりました`);
   });
   return true;
 }
 function plant(i, crop, variety){
   if(S.plots[i] || !canPay(PLANT_COST)) return;
   pay(PLANT_COST); S.plots[i] = {crop, variety, stage:0}; save(); renderHud(); close();
-  act(i,'sow',1.8, ()=>{ refreshPlot(i); addXp(3); renderCareBtn(); toast(`${cropName(S.plots[i]||{crop,variety})}の種をまきました`); });
+  act(i,'sow',1.8, ()=>{ refreshPlot(i); addXp(3); renderCareBtn(); toast(crop==='rice' ? '田植えをしました' : `${cropName(S.plots[i]||{crop,variety})}の種をまきました`); });
 }
 function harvest(i){
   const p = S.plots[i]; if(!p || p.stage<5) return;
@@ -330,13 +348,15 @@ function harvest(i){
 }
 function careAll(){
   let n = 0, short = false;
-  for(let i=0;i<plotCount();i++){ const p = S.plots[i]; if(!p) continue; if(p.stage===5){ harvest(i); n++; } else if(care(i)) n++; else short = true; }
+  for(const i of activePlots()){ const p = S.plots[i]; if(!p) continue; if(p.stage===5){ harvest(i); n++; } else if(care(i)) n++; else short = true; }
   if(!n) toast(short ? '材料が足りません。習慣やセルフケアで増やせます' : 'いまお世話できる畑はありません');
   renderCareBtn();
 }
 function renderViewBtn(){ $('viewbtn').textContent = rich() ? '前の見え方を見る' : '立体の見え方にする'; }
+function renderAreaBtn(){ $('areabtn').textContent = area==='paddy' ? '農園へもどる' : '田んぼへ'; }
+function goArea(a){ area = a; pan = {x:0,z:0}; zoom = 1; renderAreaBtn(); }
 function renderCareBtn(){
-  const b = $('carebtn'), list = S.plots.slice(0,plotCount()).filter(Boolean);
+  const b = $('carebtn'), list = activePlots().map(i=>S.plots[i]).filter(Boolean);
   const ripe = list.filter(p=>p.stage===5).length, ready = list.filter(p=>p.stage<5 && canPay(CARE_COST[p.stage])).length;
   b.hidden = !$('sheet').hidden || !(ripe||ready);
   b.textContent = ripe ? (ready?`お世話と収穫（収穫${ripe}）`:`収穫する（${ripe}）`) : `まとめてお世話する（${ready}）`;
@@ -419,7 +439,7 @@ const svg = (d,s=24) => `<svg viewBox="0 0 ${s} ${s}" aria-hidden="true">${d}</s
 const NAV = [['farm','農園'],['news','今週の配信'],['care','セルフケア'],['habit','たぴログ'],['avatar','アバター']];
 const unread = () => DELIVERY.items.filter(i=>!S.read.includes(i.id)).length;
 function renderNav(){
-  const active = ['plot','house','book','land','points','shop'].includes(ui.tab) ? 'farm' : ui.tab;
+  const active = ['plot','house','book','land','paddy','points','shop'].includes(ui.tab) ? 'farm' : ui.tab;
   $('nav').innerHTML = NAV.map(([id,n])=>`<button type="button" data-nav="${id}" ${active===id?'aria-current="page"':''}>${svg(ICON[id],32)}<span>${n}</span>${id==='news'&&unread()?`<b>${unread()}</b>`:''}</button>`).join('');
 }
 function renderName(){ const el = $('farmname'); el.hidden = !S.name; el.textContent = S.name ? `${S.name}の農園` : ''; }
@@ -586,6 +606,7 @@ function pointGuide(){
       ${row('セルフケアの画面で「完了」', chips(REWARDS.selfcare), `1種目ごと。その日の1回目は「セルフケア」のチェックも付いて、水${REWARDS.care.water}が増えます`)}
       ${row('週の目標', chips({seed:2})+text('新しい品種'), `${GOALS.perDay}つ以上チェックした日が${GOALS.weekDays}日。品種がそろった後はコイン100`)}
       ${row('月の目標', text('畑が広がる'), `同じ日が${GOALS.monthDays}日。広げた後はコイン300`)}
+      ${row(`農園レベル${PADDY.level}`, text('田んぼが開く'), 'お米を育てて収穫できます')}
     </ul>
     <h3>使い道</h3><ul class="points">
       ${row('野菜を植える', chips(PLANT_COST))}
@@ -607,18 +628,18 @@ const VIEWS = {
   plot(){
     const i = ui.plot, p = S.plots[i];
     if(!p){
-      const list = [...Object.keys(CROPS).map(c=>({crop:c, variety:null, name:CROPS[c].name})),
+      const list = isPaddy(i) ? [{crop:'rice', variety:null, name:'お米'}] : [...Object.keys(CROPS).filter(c=>c!=='rice').map(c=>({crop:c, variety:null, name:CROPS[c].name})),
         ...VARIETIES.filter(v=>v.season ? v.season===season() : S.varieties.includes(v.id)).map(v=>({crop:v.crop, variety:v.id, name:v.name, tag:v.season?'季節限定':'希少'}))];
       const ok = canPay(PLANT_COST);
-      return ['種をまく', `<p class="note">${costText(PLANT_COST)}を使います。${ok?'':'足りないときは、休息の記録で土、レッスンの記録で種が届きます。'}</p>
-        <div class="crops">${list.map(c=>`<button type="button" data-plant="${c.crop}" data-variety="${c.variety||''}" ${ok?'':'disabled'}><i style="background:${hex(c.variety?VARIETIES.find(v=>v.id===c.variety).color:{tomato:0xe8432a,carrot:0xf5801f,broccoli:0x4c8c38,potato:0xd9aa63,pumpkin:0xf0861f,corn:0xf8cf35,eggplant:0x532a7d,cabbage:0x9cc970,strawberry:0xe8293f,apple:0xd9322b}[c.crop])}"></i>${c.name}${c.tag?`<small>${c.tag}</small>`:''}</button>`).join('')}</div>`];
+      return [isPaddy(i)?'田植えをする':'種をまく', `<p class="note">${costText(PLANT_COST)}を使います。${ok?'':'足りないときは、休息の記録で土、レッスンの記録で種が届きます。'}</p>
+        <div class="crops">${list.map(c=>`<button type="button" data-plant="${c.crop}" data-variety="${c.variety||''}" ${ok?'':'disabled'}><i style="background:${hex(c.variety?VARIETIES.find(v=>v.id===c.variety).color:{tomato:0xe8432a,carrot:0xf5801f,broccoli:0x4c8c38,potato:0xd9aa63,pumpkin:0xf0861f,corn:0xf8cf35,eggplant:0x532a7d,cabbage:0x9cc970,strawberry:0xe8293f,apple:0xd9322b,rice:0xe8bd3c}[c.crop])}"></i>${c.name}${c.tag?`<small>${c.tag}</small>`:''}</button>`).join('')}</div>`];
     }
     const cost = p.stage<5 ? CARE_COST[p.stage] : null;
-    return [cropName(p), `<ol class="stages">${STAGES.map((n,k)=>`<li class="${k<p.stage?'past':k===p.stage?'now':''}">${n}</li>`).join('')}</ol>
-      ${cost ? `<p class="note">次の「${STAGES[p.stage+1]}」には ${costText(cost)} が必要です。${canPay(cost)?'':'今は足りません。たぴログやセルフケアで増やせます。枯れることはないので、ゆっくりで大丈夫です。'}</p>
+    return [cropName(p), `<ol class="stages">${stagesOf(p).map((n,k)=>`<li class="${k<p.stage?'past':k===p.stage?'now':''}">${n}</li>`).join('')}</ol>
+      ${cost ? `<p class="note">次の「${stagesOf(p)[p.stage+1]}」には ${costText(cost)} が必要です。${canPay(cost)?'':'今は足りません。たぴログやセルフケアで増やせます。枯れることはないので、ゆっくりで大丈夫です。'}</p>
         <button type="button" class="main" data-care="${i}" ${canPay(cost)?'':'disabled'}>お世話する</button>
         ${canPay(cost)?'':'<button type="button" class="sub" data-nav="habit">たぴログを開く</button>'}`
-      : `<p class="note">食べごろです。</p><button type="button" class="main" data-harvest="${i}">収穫する</button>`}`];
+      : `<p class="note">${isPaddy(i)?'穂が黄金色に実りました。':'食べごろです。'}</p><button type="button" class="main" data-harvest="${i}">${isPaddy(i)?'稲刈りをする':'収穫する'}</button>`}`];
   },
   news(){
     const n = DELIVERY.items.find(x=>x.id===ui.newsId);
@@ -666,6 +687,7 @@ const VIEWS = {
       <button type="button" class="main" data-nav="shop">ショップを開く</button>
       <button type="button" class="sub" data-rename-farm>ニックネームを変える</button>`];
   },
+  paddy(){ return ['田んぼ', `<p class="note">農園レベル${PADDY.level}で、田んぼ4枚に水が入ります。今はレベル${level()}で、あと${Math.max(0,(PADDY.level-1)*60-S.xp)}の経験値です。習慣チェックやお世話をすると増えます。</p><button type="button" class="main" data-nav="habit">たぴログを開く</button>`]; },
   land(){ return ['これから広がる土地', `<p class="note">今月、1日${GOALS.perDay}つ以上チェックした日が${GOALS.monthDays}日になると、畑が3区画増えます。今は${monthDays()}日です。休んだ日があっても、農園は減りません。</p><button type="button" class="main" data-nav="habit">たぴログを開く</button>`]; }
 };
 function renderSheet(){
@@ -681,6 +703,7 @@ document.addEventListener('click', e=>{
   if(b.id==='sheetclose') return close();
   if(b.id==='carebtn') return careAll();
   if(b.id==='ptbtn') return open('points');
+  if(b.id==='areabtn'){ goArea(area==='paddy'?'farm':'paddy'); if(area==='paddy' && !paddyOpen()) open('paddy'); return; }
   if(b.id==='viewbtn'){ S.view = rich() ? 'flat' : 'rich'; save(); buildScene(); cam = null; renderViewBtn(); return; }
   if(d.nav) return open(d.nav);
   if('renameFarm' in d) return startSetup(false);
@@ -771,6 +794,7 @@ function frame(now){
   if($('sheet').hidden && !busy && avatar.anim==='idle' && (wander -= dt) < 0){
     wander = 8+Math.random()*8;
     const [x,z] = LAYOUT[layoutName].avatar;
+    if(Math.hypot(avatar.root.position.x-x, avatar.root.position.z-z) > 7) avatar.root.position.set(x,0,z);
     avatar.walkTo(x+(Math.random()-0.5)*1.4, z+(Math.random()-0.5)*2.2);
   }
   if(!busy && avatar.anim!=='walk' && !(ui.tab==='care'&&ui.careId) && avatar.root.position.y>0){
@@ -802,7 +826,7 @@ setInterval(()=>{ const s = today()+timeOfDay(); if(s!==stamp){ const newDay = !
 
 avatar.build(S.avatar);
 resize(); addEventListener('resize', resize);
-renderHud(); renderNav(); renderCareBtn(); renderViewBtn(); renderName();
+renderHud(); renderNav(); renderCareBtn(); renderViewBtn(); renderAreaBtn(); renderName();
 if(!S.name) startSetup(untouched());
 save();
 /* URLの末尾が #tapilog なら、たぴログを開いた状態で始める */
