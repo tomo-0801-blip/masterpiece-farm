@@ -36,7 +36,7 @@ const seasonNow = () => { const m = new Date().getMonth()+1; return m>=3&&m<=5?'
 const timeNow = () => { const h = new Date().getHours(); return h>=5&&h<10?'morning':h>=10&&h<16?'day':h>=16&&h<19?'evening':'night'; };
 let preview = {season:null, time:null};
 const rich = () => S.view!=='flat';
-let yaw = 0;
+let yaw = 0, tilt = 0; /* tilt は上から見下ろす角度の増減（度） */
 const BASE_YAW = {portrait:-0.46, landscape:-0.5};
 const season = () => preview.season || seasonNow();
 const timeOfDay = () => preview.time || timeNow();
@@ -169,7 +169,7 @@ function richFit(pitch){
 }
 function cameraGoal(){
   const L = LAYOUT[layoutName], V = L.view;
-  let pitch = (rich() ? (layoutName==='portrait'?35:31) : V.pitch)*Math.PI/180;
+  let pitch = (rich() ? (layoutName==='portrait'?35:31) + tilt : V.pitch)*Math.PI/180;
   const T = Math.tan(15*Math.PI/180), asp = VW/VH, free = freeArea();
   const focus = !$('sheet').hidden && (ui.tab==='avatar' || ui.tab==='setup' || (ui.tab==='care' && ui.careId) || ui.tab==='plot');
   if(focus && ui.tab!=='plot' && !(ui.tab==='setup' && ui.step===3)) pitch = 22*Math.PI/180;
@@ -177,7 +177,7 @@ function cameraGoal(){
   if(!focus && area==='paddy' && ui.tab!=='setup'){
     const wide = VW>=900, h = wide ? VH-190 : free.h-200;
     dist = Math.max(9.8*VW/(free.w*asp), 8.6*VH/Math.max(200,h))/(2*T) * zoom;
-    pitch = 46*Math.PI/180;
+    pitch = (46+tilt)*Math.PI/180;
     return {tx:PADDY_AT.x+pan.x, tz:PADDY_AT.z+pan.z, dist, pitch, yaw, ox:VW/2 - free.w/2, oy:VH/2 - (wide ? VH/2 : free.h/2+40)};
   }
   if(!focus && rich()){
@@ -206,7 +206,7 @@ function updateCamera(dt){
   const g = cameraGoal();
   if(!cam) cam = {...g};
   const k = 1-Math.exp(-dt*9), held = dragging || fling.on;
-  for(const key in g) cam[key] += (g[key]-cam[key])*(held && (key==='tx'||key==='tz'||key==='yaw') ? 1 : k);
+  for(const key in g) cam[key] += (g[key]-cam[key])*(held && (key==='tx'||key==='tz'||key==='yaw'||key==='pitch') ? 1 : k);
   camera.aspect = VW/VH; camera.setViewOffset(VW,VH,cam.ox,cam.oy,VW,VH); camera.updateProjectionMatrix();
   place(camera, cam.tx,cam.tz,cam.dist,cam.pitch,cam.yaw);
 }
@@ -220,22 +220,40 @@ function resize(){
 function screenPos(x,y,z){ pv.set(x,y,z).project(camera); return {x:(pv.x+1)/2*VW, y:(1-pv.y)/2*VH, on:pv.z<1}; }
 
 /* ---------- 触る操作 ---------- */
-const ray = new THREE.Raycaster(), ptr = new Map(); let moved = 0, pinch = 0;
+const ray = new THREE.Raycaster(), ptr = new Map(); let moved = 0;
 function slide(dx, dy){
   if(!cam) return;
   const k = cam.dist*0.54/VH, B = LAYOUT[layoutName].bounds, c = Math.cos(yaw), n = Math.sin(yaw);
   pan.x = Math.max(B.x[0]*0.8, Math.min(B.x[1]*0.8, pan.x - k*(dx*c + dy*n*1.4)));
   pan.z = Math.max(-6, Math.min(7, pan.z - k*(dy*c*1.4 - dx*n)));
 }
-canvas.addEventListener('pointerdown', e=>{ Object.assign(fling,{x:0,y:0,on:false,at:performance.now()}); ptr.set(e.pointerId,{x:e.clientX,y:e.clientY}); moved = 0; canvas.setPointerCapture(e.pointerId); });
+let multi = false; /* 指2本を使ったら、全部離すまで移動はしない */
+canvas.addEventListener('pointerdown', e=>{
+  Object.assign(fling,{x:0,y:0,on:false,at:performance.now()});
+  if(!ptr.size){ moved = 0; multi = false; }
+  ptr.set(e.pointerId,{x:e.clientX,y:e.clientY}); canvas.setPointerCapture(e.pointerId);
+  if(ptr.size>1) multi = true;
+});
+/* 2本の指の、間の距離・角度・中心 */
+function pair(){
+  const [a,b] = [...ptr.values()];
+  return {d:Math.hypot(b.x-a.x,b.y-a.y), a:Math.atan2(b.y-a.y,b.x-a.x), x:(a.x+b.x)/2, y:(a.y+b.y)/2};
+}
+/* 開く・閉じるで拡大縮小。立体の見え方では、ひねるか横で回転、上下で傾き。 */
+function twoFingers(was, now){
+  if(was.d>20 && now.d>20) zoom = Math.max(0.4, Math.min(1.25, zoom*was.d/now.d));
+  if($('sheet').hidden && rich()){
+    const turn = Math.atan2(Math.sin(now.a-was.a), Math.cos(now.a-was.a));
+    yaw = Math.max(-1.25, Math.min(1.25, yaw + turn - (now.x-was.x)*0.006)); avatar.view = yaw;
+    tilt = Math.max(-12, Math.min(30, tilt + (now.y-was.y)*0.2));
+  } else if($('sheet').hidden) slide(now.x-was.x, now.y-was.y);
+}
 canvas.addEventListener('pointermove', e=>{
   const p = ptr.get(e.pointerId); if(!p) return;
+  const was = ptr.size===2 ? pair() : null;
   const dx = e.clientX-p.x, dy = e.clientY-p.y; p.x=e.clientX; p.y=e.clientY; moved += Math.abs(dx)+Math.abs(dy);
-  if(ptr.size===2){
-    const [m,n] = [...ptr.values()], d = Math.hypot(m.x-n.x,m.y-n.y);
-    if(pinch) zoom = Math.max(0.4, Math.min(1.25, zoom*pinch/d));
-    pinch = d; if($('sheet').hidden) slide(dx/2, dy/2); return;
-  }
+  if(was){ dragging = true; twoFingers(was, pair()); return; }
+  if(multi) return;
   if(moved>6 && $('sheet').hidden){
     dragging = true; drag(dx, dy);
     const now = performance.now(), gap = Math.max(8, now-fling.at); fling.at = now;
@@ -246,8 +264,8 @@ canvas.addEventListener('pointermove', e=>{
 /* 指の動きの分だけ、景色を上下左右に移動する。向きは変えない。 */
 function drag(dx, dy){ slide(dx, dy); }
 let dragging = false; const fling = {x:0, y:0, at:0, on:false};
-const up = e => { const was = ptr.has(e.pointerId); ptr.delete(e.pointerId); pinch = 0;
-  if(!ptr.size){ fling.on = dragging && e.type==='pointerup' && performance.now()-fling.at<90; dragging = false; } if(was && e.type==='pointerup' && moved<9) tap(e.clientX,e.clientY); };
+const up = e => { const was = ptr.has(e.pointerId); ptr.delete(e.pointerId);
+  if(!ptr.size){ fling.on = dragging && !multi && e.type==='pointerup' && performance.now()-fling.at<90; dragging = false; } if(was && !multi && e.type==='pointerup' && moved<9) tap(e.clientX,e.clientY); };
 canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up);
 canvas.addEventListener('wheel', e=>{ e.preventDefault(); zoom = Math.max(0.4, Math.min(1.25, zoom*(1+e.deltaY*0.001))); }, {passive:false});
 function tap(x,y){
