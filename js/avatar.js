@@ -147,6 +147,11 @@ class Avatar{
       b.ball(0x4b8faf,0,0.03,0.42,0.055,0.055,0.035);
     });
     this.can.visible = false;
+    this.hoe = joint(this.arms[1].lo, 0,-0.3,0.04, b=>{
+      b.rod(0xb07c48,[0,0.12,-0.08],[0,-0.34,0.46],0.028,0.028);
+      b.box(0x6d7880, 0,-0.42,0.45, 0.2,0.16,0.035,0.01, {gloss:true});
+    });
+    this.hoe.visible = false;
   }
   hair(b, a, y){
     const c = a.hairColor, o = {seg:24, dark:0.18};
@@ -213,7 +218,7 @@ class Avatar{
     this.t += dt;
     const t = this.t, A = this.arms, L = this.legs, T = this.torso, H = this.head;
     for(const j of [this.body,this.hips,T,H,...A.flatMap(a=>[a.up,a.lo]),...L.flatMap(l=>[l.up,l.lo])]) j.rotation.set(0,0,0);
-    this.body.position.set(0,0,0); this.hips.position.y = HIP; T.scale.set(1,1,1); this.can.visible = false;
+    this.body.position.set(0,0,0); this.hips.position.y = HIP; T.scale.set(1,1,1); this.can.visible = false; if(this.hoe) this.hoe.visible = false;
     for(const a of A) a.up.rotation.z = a.s*0.14;
     H.rotation.x = -0.14; /* 上から見るカメラに顔が向くように */
     const s = Math.sin, wave = s(t*1.6);
@@ -232,6 +237,7 @@ class Avatar{
       const squat = k => { this.hips.position.y = HIP - 0.26*k; L.forEach(l=>{ l.up.rotation.x = -0.9*k; l.lo.rotation.x = 1.7*k; }); };
       switch(this.anim){
         case 'water': this.can.visible = true; A[1].up.rotation.x = -0.85; A[1].lo.rotation.x = -0.4 + s(t*4)*0.08; T.rotation.x = 0.16; H.rotation.x = 0.12; break;
+        case 'dig': { this.hoe.visible = true; const k = (1+s(t*5.5))/2; T.rotation.x = 0.42-0.3*k; squat(0.35*(1-k)); A.forEach(a=>{ a.up.rotation.x = -0.45-1.5*k; a.lo.rotation.x = -0.35; a.up.rotation.z = -a.s*0.12; }); break; }
         case 'sow': { const k = 0.8+0.2*s(t*4); squat(k); T.rotation.x = 0.45; A.forEach((a,i)=>{ a.up.rotation.x = -1.0 - s(t*5+i*3)*0.3; a.lo.rotation.x = -0.3; }); break; }
         case 'harvest': { const k = Math.max(0, s(Math.min(t,1.4)/1.4*Math.PI)); squat(k); T.rotation.x = 0.4*k; const up = t>1.4 ? 1 : 0;
           A.forEach(a=>{ a.up.rotation.x = up ? -2.6 : -1.1*k; a.up.rotation.z = a.s*(up?0.35:0.1); a.lo.rotation.x = -0.25; }); if(up) this.body.position.y = Math.abs(s((t-1.4)*9))*0.09; break; }

@@ -30,6 +30,8 @@ const GOALS = { perDay:3, weekDays:5, monthDays:16 };
 const STAGES = ['種','発芽','苗','成長','開花・結実','収穫'];
 /* 田んぼ。区画の番号は畑（0〜11）のあとに続ける。 */
 const PADDY = {level:5, first:12, count:4};
+/* 川から田んぼまでの水路。1区間掘るごとに cost を使う。全部掘ると、稲の水やりに水が要らなくなる。 */
+const CANAL = {segments:5, cost:{sun:4, coin:20}};
 const RICE_STAGES = ['田植え','根づき','青い稲','出穂','開花','稲刈り'];
 /* 次の段階へ進むお世話の材料 */
 const CARE_COST = [ {water:1}, {sun:1}, {water:1, fert:1}, {sun:1, water:1}, {fert:1, water:1} ];

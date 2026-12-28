@@ -409,6 +409,7 @@ function clutter(b, win, L, name){
   const R = rng(202), keep = ['house','shed','shop','board','deck','basket','flowers','land','avatar'];
   const clear = (x,z) => {
     if(Math.abs(z-sz)<1.15) return false;
+    if(z>sz && Math.abs(x-CANAL_X[name])<0.8) return false;
     if(Math.abs(x-fx)<4.0 && z>fz-3.9 && z<fz+6.4) return false;
     if(keep.some(k=>{ const [ax,az]=L[k], r = k==='house'?3.6 : k==='deck'?2.9 : 1.6; return Math.abs(x-ax)<r && Math.abs(z-az)<r; })) return false;
     return !L.paths.some(pts=>pts.some((p,i)=>{ if(!i) return false; const [ax,az]=pts[i-1], dx=p[0]-ax, dz=p[1]-az, t=Math.max(0,Math.min(1,((x-ax)*dx+(z-az)*dz)/(dx*dx+dz*dz))); return Math.hypot(x-ax-dx*t, z-az-dz*t)<1.25; }));
@@ -437,22 +438,22 @@ function clutter(b, win, L, name){
 }
 
 /* 田んぼ：農園の手前に橋でつながる土地。中心は景色を作るときに決める。 */
-const PADDY_AT = {x:0, z:0};
+const PADDY_AT = {x:0, z:0, edge:0};
 function paddyLand(b, win, edge, open, season){
   const cx = PADDY_AT.x, cz = PADDY_AT.z, winter = season==='winter';
   b.box(winter?0xcfe3c8:0x86bd55, cx,-0.5,cz, 9.0,1.0,8.0,0.2);
   b.box(0xc99565, cx,-1.5,cz, 8.8,1.2,7.8,0.2, {dark:0.4, tex:'dirt'});
   for(let x=-4.3;x<=4.31;x+=0.86) for(const s of [-1,1]) b.ball(0x6cb34a, cx+x,-0.04,cz+s*3.95, 0.55,0.14,0.26);
   for(let z=-3.5;z<=3.51;z+=0.875) for(const s of [-1,1]) b.ball(0x6cb34a, cx+s*4.45,-0.04,cz+z, 0.26,0.14,0.55);
-  for(let z=edge-0.5; z<=cz-3.6; z+=0.34) b.box(0xc48d55, cx,0.09,z, 1.5,0.12,0.3,0.04, {tex:'wood'});
-  for(const s of [-1,1]){ b.rod(0x8a5c35,[cx+s*0.75,0,edge-0.4],[cx+s*0.75,0.55,edge-0.4],0.07); b.rod(0x8a5c35,[cx+s*0.75,0,cz-3.7],[cx+s*0.75,0.55,cz-3.7],0.07); b.rod(0xa8743f,[cx+s*0.75,0.45,edge-0.4],[cx+s*0.75,0.45,cz-3.7],0.04); }
+  for(let z=edge-0.5; z<=cz-3.6; z+=0.34) b.box(0xc48d55, cx-2.4,0.09,z, 1.5,0.12,0.3,0.04, {tex:'wood'});
+  for(const s of [-1,1]){ const rx = cx-2.4+s*0.75; b.rod(0x8a5c35,[rx,0,edge-0.4],[rx,0.55,edge-0.4],0.07); b.rod(0x8a5c35,[rx,0,cz-3.7],[rx,0.55,cz-3.7],0.07); b.rod(0xa8743f,[rx,0.45,edge-0.4],[rx,0.45,cz-3.7],0.04); }
   for(const [dx,dz] of [[-3.95,-3.1],[3.95,-3.1],[-3.95,3.1],[3.95,3.1],[-3.95,0],[2.2,3.55],[-2.2,3.55]]) hydrangea(b, cx+dx, cz+dz, 0.55);
   b.push([cx+3.85,0,cz]); win.push([cx+3.85,0,cz]); DECOR_BUILD.scarecrow(b, win); b.pop(); win.pop();
-  lantern(b, win, cx-1.3, cz-3.55);
+  lantern(b, win, cx+1.3, cz-3.55);
   if(!open){
     /* 水を張る前の乾いた土と、縄の囲い */
     for(const sx of [-1,1]) for(const sz of [-1,1]){
-      const x = cx+sx*1.75, z = cz+sz*1.62;
+      const x = cx+sx*1.95, z = cz+sz*1.62;
       b.box(0xb08a62, x,0.03,z, 2.9,0.06,2.7,0.02, {tex:'dirt'});
       for(const a of [-1,1]) for(const c of [-1,1]) b.rod(0x9a6a40,[x+a*1.35,0,z+c*1.25],[x+a*1.35,0.4,z+c*1.25],0.06);
       for(const c of [-1,1]){ b.rod(0xe0c593,[x-1.35,0.3,z+c*1.25],[x+1.35,0.3,z+c*1.25],0.025); b.rod(0xe0c593,[x+c*1.35,0.3,z-1.25],[x+c*1.35,0.3,z+1.25],0.025); }
@@ -479,6 +480,48 @@ function sparrow(){
   b.ball(0xa06b3f,0,0,0,0.13,0.11,0.17); b.ball(0x8a5530,0,0.11,0.1,0.09,0.09,0.09); b.ball(0xf1e2c4,0,-0.03,0.05,0.09,0.08,0.11);
   b.add(G.cone(8),0x4a3524,{pos:[0,0.1,0.21],rot:[Math.PI/2,0,0],scale:[0.03,0.08,0.03]}); b.box(0x7a4a2a,0,0.04,-0.2,0.08,0.03,0.14,0.01);
   return b.group();
+}
+
+/* 水路：川から手前へ伸び、橋の下の空いた所を樋で渡って、田んぼの真ん中を通る。 */
+const CANAL_X = {portrait:0.9, landscape:-0.8};
+function canalPoints(name){
+  const x = CANAL_X[name], edge = PADDY_AT.edge, cx = PADDY_AT.x, cz = PADDY_AT.z;
+  return [[x, STREAM[name]+0.45], [x, edge-1.1], [cx, edge-1.1], [cx, cz+3.3]].filter((p,i,a)=>!i || p[0]!==a[i-1][0] || p[1]!==a[i-1][1]);
+}
+/* 川からの道のり d の位置 */
+function canalAt(pts, d){
+  for(let i=1;i<pts.length;i++){
+    const [ax,az]=pts[i-1], [bx,bz]=pts[i], len = Math.hypot(bx-ax,bz-az);
+    if(d<=len || i===pts.length-1){ const t = Math.min(1,d/len); return [ax+(bx-ax)*t, az+(bz-az)*t, Math.atan2(bx-ax,bz-az)]; }
+    d -= len;
+  }
+}
+const canalLength = pts => pts.reduce((n,p,i)=> i ? n+Math.hypot(p[0]-pts[i-1][0], p[1]-pts[i-1][1]) : 0, 0);
+function buildCanal(name, dug){
+  const g = new THREE.Group(), b = new Batch(), pts = canalPoints(name), total = canalLength(pts), step = 0.3, edge = PADDY_AT.edge;
+  const done = total*dug/CANAL.segments, full = dug>=CANAL.segments;
+  for(let d=step/2; d<total; d+=step){
+    const [x,z,a] = canalAt(pts,d), bridge = z>edge-0.2 && z<PADDY_AT.z-3.9;
+    b.push([x,0,z],[0,a,0]);
+    if(d<done){
+      if(bridge){ b.box(0x9a6a40, 0,0.0,0, 0.56,0.08,step+0.03,0.01, {tex:'wood'}); for(const s of [-1,1]) b.box(0xb07c48, s*0.27,0.11,0, 0.08,0.18,step+0.03,0.02, {tex:'wood'}); }
+      else { b.box(0x6b4a30, 0,0.025,0, 0.44,0.04,step+0.04,0.01, {dark:0}); for(const s of [-1,1]) b.box((Math.round(d/step)%2)?0xd8ccb4:0xc6b9a0, s*0.28,0.09,0, 0.16,0.18,step-0.02,0.05); }
+      if(full){ b.box(0x2f9fd6, 0,0.085,0, 0.4,0.05,step+0.04,0.01, {gloss:true, dark:0}); if(Math.round(d/step)%3===0) b.box(0xbfeaff, 0.06,0.115,0, 0.04,0.006,0.16,0.002, {dark:0}); }
+    } else if(Math.round(d/step)%3===0){
+      /* まだ掘っていない所は、杭と縄の目印 */
+      for(const s of [-1,1]) b.rod(0x9a6a40,[s*0.3,0,0],[s*0.3,0.28,0],0.035);
+      b.rod(0xe0c593,[-0.3,0.22,0],[0.3,0.22,0],0.018);
+    }
+    b.pop();
+  }
+  if(full){
+    /* 水を喜んで来るカエルと魚 */
+    for(const [dx,dz] of [[-0.45,0.35],[0.5,-2.6]]){ const x=PADDY_AT.x+dx, z=PADDY_AT.z+dz;
+      b.ball(0x5cae36,x,0.26,z,0.14,0.09,0.16); for(const s of [-1,1]){ b.ball(0x6fc144,x+s*0.07,0.35,z+0.07,0.05,0.05,0.05); b.ball(0x1f2a18,x+s*0.07,0.36,z+0.115,0.022,0.022,0.022); } }
+    for(const d of [total*0.18, total*0.5]){ const [x,z,a] = canalAt(pts,d); b.push([x,0.13,z],[0,a,0]); b.ball(0xf07a2a,0,0,0,0.06,0.04,0.13,{gloss:true}); b.ball(0xf07a2a,0,0,-0.15,0.06,0.03,0.04); b.pop(); }
+  }
+  g.add(b.group());
+  return g;
 }
 
 /* 景色一式を組み立てる */
@@ -545,7 +588,9 @@ function buildScenery(layoutName, opts){
 
   /* 田んぼの土地 */
   const edge = B.back+D;
-  PADDY_AT.x = layoutName==='portrait' ? -0.6 : -0.8; PADDY_AT.z = edge+5.2;
+  PADDY_AT.x = layoutName==='portrait' ? -0.6 : -0.8; PADDY_AT.z = edge+5.2; PADDY_AT.edge = edge;
+  { const pts = canalPoints(layoutName), total = canalLength(pts);
+    for(let d=0.8; d<total; d+=1.6){ const [x,z] = canalAt(pts,d); hit('canal', x,0.3,z, 1.1,0.7,1.5); } }
   paddyLand(b, win, edge, paddy, season);
   if(!paddy) hit('paddyland', PADDY_AT.x,0.4,PADDY_AT.z, 6.5,0.8,6);
 
@@ -557,7 +602,7 @@ function buildScenery(layoutName, opts){
   [[-hw,-11],[hw-0.4,-10.6],[-hw+0.2,-2.8],[hw,-1.4],[-hw,4.4],[hw-0.2,7.6],[-hw+0.4,9.4],[-2.4,9.8],[0,10],[hw-1.8,9.8]].forEach(([x,z],i)=>{ if(!rich&&!busy(x,z)&&!onPath(x,z)&&z<B.front-0.5) bush(b,x,z,0.9+(i%3)*0.18,90+i,season); });
   for(let i=0;i<190;i++){
     const x = B.x[0]-3 + R()*(B.x[1]-B.x[0]+6), z = B.back+1 + R()*(B.front-B.back);
-    if(busy(x,z)||onPath(x,z)||(rich&&(Math.abs(z-STREAM[layoutName])<0.9||Math.abs(x)>W/2-0.3||z>B.back+D-0.3))) continue;
+    if((z>STREAM[layoutName] && Math.abs(x-CANAL_X[layoutName])<0.6)||busy(x,z)||onPath(x,z)||(rich&&(Math.abs(z-STREAM[layoutName])<0.9||Math.abs(x)>W/2-0.3||z>B.back+D-0.3))) continue;
     const c = season==='winter'?0x4f9a50:season==='autumn'?0xa7a83e:0x57a83c;
     for(let k=0;k<5;k++) b.leaf(c, [x,0,z], 0.2+R()*0.17, k*1.26+i, 1.0, {wide:0.14, sway:0.3, droop:0.3});
     if(i%7===0 && season!=='winter') flower(b,x+0.2,0.16,z,[0xffffff,0xffd35a,0xff9fb2][i%3],0.08);
@@ -574,7 +619,7 @@ function buildScenery(layoutName, opts){
 /* 畑の区画の位置 */
 function plotPos(layoutName, i){
   const [fx,fz] = LAYOUT[layoutName].field;
-  if(i>=PADDY.first){ const k = i-PADDY.first; return [PADDY_AT.x + (k%2?1.75:-1.75), PADDY_AT.z + (k<2?-1.62:1.62)]; }
+  if(i>=PADDY.first){ const k = i-PADDY.first; return [PADDY_AT.x + (k%2?1.95:-1.95), PADDY_AT.z + (k<2?-1.62:1.62)]; }
   return [fx + ((i%3)-1)*PLOT_GAP, fz + (((i/3)|0)-1)*PLOT_GAP];
 }
 function buildPlot(wet, season, rich){
