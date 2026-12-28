@@ -243,11 +243,8 @@ canvas.addEventListener('pointermove', e=>{
     fling.x = cap(fling.x*0.3 + dx/gap*700); fling.y = cap(fling.y*0.3 + dy/gap*700);
   }
 });
-/* 指の動きをそのまま画面に反映する。立体の見え方では、横は回転、縦は移動。 */
-function drag(dx, dy){
-  if(rich()){ yaw = Math.max(-1.25, Math.min(1.25, yaw - dx*0.006)); avatar.view = yaw; slide(0, dy*1.15); }
-  else slide(dx*1.15, dy*1.15);
-}
+/* 指の動きの分だけ、景色を上下左右に移動する。向きは変えない。 */
+function drag(dx, dy){ slide(dx, dy); }
 let dragging = false; const fling = {x:0, y:0, at:0, on:false};
 const up = e => { const was = ptr.has(e.pointerId); ptr.delete(e.pointerId); pinch = 0;
   if(!ptr.size){ fling.on = dragging && e.type==='pointerup' && performance.now()-fling.at<90; dragging = false; } if(was && e.type==='pointerup' && moved<9) tap(e.clientX,e.clientY); };
