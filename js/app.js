@@ -33,6 +33,13 @@ const BASE_YAW = {portrait:-0.46, landscape:-0.5};
 const season = () => preview.season || seasonNow();
 const timeOfDay = () => preview.time || timeNow();
 
+/* ---------- はじめての設定 ---------- */
+const NAME_MAX = 8;
+const STARTERS = ['tomato','strawberry','carrot','pumpkin','corn','cabbage'];
+/* まだ何も記録していない農園は、最初から作る。記録がある人には名前だけ聞く。 */
+const untouched = () => !S.xp && !Object.keys(S.harvest).length && !(S.owned||[]).length && S.roofs.length<2 &&
+  Object.values(S.log).every(d => !['done','care','exercises','photos'].some(k=>d[k]?.length) && !d.lesson && !d.memo);
+
 /* ---------- 3D ---------- */
 const canvas = $('scene');
 let renderer;
@@ -152,8 +159,8 @@ function cameraGoal(){
   const L = LAYOUT[layoutName], V = L.view;
   let pitch = (rich() ? (layoutName==='portrait'?35:31) : V.pitch)*Math.PI/180;
   const T = Math.tan(15*Math.PI/180), asp = VW/VH, free = freeArea();
-  const focus = !$('sheet').hidden && (ui.tab==='avatar' || (ui.tab==='care' && ui.careId) || ui.tab==='plot');
-  if(focus && ui.tab!=='plot') pitch = 22*Math.PI/180;
+  const focus = !$('sheet').hidden && (ui.tab==='avatar' || ui.tab==='setup' || (ui.tab==='care' && ui.careId) || ui.tab==='plot');
+  if(focus && ui.tab!=='plot' && !(ui.tab==='setup' && ui.step===3)) pitch = 22*Math.PI/180;
   let tx, tz, dist, look, sx, sy;
   if(!focus && rich()){
     const f = richFit(pitch), open = !$('sheet').hidden;
@@ -163,8 +170,8 @@ function cameraGoal(){
   }
   if(focus){
     let fx, fz, fy, tall;
-    if(ui.tab==='plot'){ const [x,z] = plotPos(layoutName, ui.plot); fx=x; fz=z+0.3; fy=0.8; tall=4.6; }
-    else { fx = avatar.root.position.x; fz = avatar.root.position.z; fy = 1.15; tall = ui.tab==='avatar' ? 2.75 : 3.7; }
+    if(ui.tab==='plot' || (ui.tab==='setup' && ui.step===3)){ const [x,z] = plotPos(layoutName, ui.tab==='setup' ? 4 : ui.plot); fx=x; fz=z+0.3; fy=0.8; tall=4.6; }
+    else { fx = avatar.root.position.x; fz = avatar.root.position.z; fy = 1.15; tall = ui.tab==='care' ? 3.7 : 2.75; }
     dist = tall*(VH/Math.max(180,free.h-70))/(2*T);
     tx = fx; tz = fz; look = [fx,fy,fz]; sx = free.w/2; sy = 60 + (free.h-60)/2;
   } else {
@@ -219,6 +226,7 @@ const up = e => { const was = ptr.has(e.pointerId); ptr.delete(e.pointerId); pin
 canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up);
 canvas.addEventListener('wheel', e=>{ e.preventDefault(); zoom = Math.max(0.4, Math.min(1.25, zoom*(1+e.deltaY*0.001))); }, {passive:false});
 function tap(x,y){
+  if(ui.tab==='setup') return;
   ray.setFromCamera({x:x/VW*2-1, y:-(y/VH)*2+1}, camera);
   if(ray.intersectObject(avatar.root,true).length){ open('avatar'); return; }
   const hits = ray.intersectObjects([...scenery.hits, ...plotGroups.flatMap(g=>g.children.filter(c=>c.userData.hit))], false);
@@ -414,6 +422,7 @@ function renderNav(){
   const active = ['plot','house','book','land','points','shop'].includes(ui.tab) ? 'farm' : ui.tab;
   $('nav').innerHTML = NAV.map(([id,n])=>`<button type="button" data-nav="${id}" ${active===id?'aria-current="page"':''}>${svg(ICON[id],32)}<span>${n}</span>${id==='news'&&unread()?`<b>${unread()}</b>`:''}</button>`).join('');
 }
+function renderName(){ const el = $('farmname'); el.hidden = !S.name; el.textContent = S.name ? `${S.name}の農園` : ''; }
 function renderHud(){
   const h = $('hud'), xp = S.xp%60;
   if(!h.firstChild) h.innerHTML = `<button type="button" class="lv" data-nav="house"></button><button type="button" class="res" data-nav="points" aria-label="ポイントの見方を開く">${Object.keys(RES).map(k=>`<span data-res="${k}" title="${RES[k].name}">${svg(RICON[k])}<small>${RES[k].name}</small><b></b></span>`).join('')}</button>`;
@@ -422,6 +431,7 @@ function renderHud(){
   for(const k in RES) h.querySelector(`[data-res="${k}"] b`).textContent = S.res[k];
 }
 function open(tab, extra={}){
+  if(ui.tab==='setup') return;
   if(practice) stopPractice();
   if(tab==='farm') return close();
   Object.assign(ui, {tab, careId:null, newsId:null, editing:false, delId:null, date:null, month:null}, extra);
@@ -430,8 +440,44 @@ function open(tab, extra={}){
   renderSheet(); renderNav(); renderCareBtn();
 }
 function close(){
+  if(ui.tab==='setup') return;
   if(practice) stopPractice();
   ui.tab='farm'; $('sheet').hidden = true; delete document.body.dataset.tab; renderNav(); renderCareBtn();
+}
+
+/* ---------- はじめての設定の画面 ---------- */
+function startSetup(full){
+  if(practice) stopPractice();
+  Object.assign(ui, {tab:'setup', step:1, full, nameText:S.name||'', crop:null});
+  if(full){ S.plots = S.plots.map(()=>null); plantGroups.forEach((_,i)=>refreshPlot(i)); }
+  $('sheet').hidden = false; $('sheetbody').scrollTop = 0; document.body.dataset.tab = 'setup';
+  setupStep(1);
+}
+function setupStep(n){
+  ui.step = n; document.body.dataset.step = n; $('sheetbody').scrollTop = 0;
+  avatar.rest(); renderSheet(); renderCareBtn();
+}
+function finishSetup(){
+  if(ui.full && !ui.crop) return;
+  S.name = ui.nameText.trim().slice(0,NAME_MAX);
+  save(); renderName();
+  const full = ui.full; ui.tab = 'farm'; delete document.body.dataset.step; close();
+  if(full){ avatar.play('joy',1.8); toast(`${S.name}の農園ができました`); }
+}
+function setupView(){
+  const head = ui.full ? `<p class="stepno">${ui.step} / 3</p>` : '';
+  if(ui.step===1) return [ui.full?'自分の農園を作ろう':'ニックネーム', `${head}<form id="nameform"><label for="nick">ニックネーム（${NAME_MAX}文字まで）</label>
+    <input id="nick" maxlength="${NAME_MAX}" autocomplete="off" enterkeyhint="done" value="${esc(ui.nameText)}" placeholder="例：はな">
+    <button type="submit" class="main" ${ui.nameText.trim()?'':'disabled'}>${ui.full?'次へ':'この名前にする'}</button></form>`];
+  if(ui.step===2) return ['アバターを選ぼう', `${head}${wardrobeHtml()}<div class="pair"><button type="button" class="sub" data-step="1">戻る</button><button type="button" class="main" data-step="3">次へ</button></div>`];
+  return ['最初の野菜を選ぼう', `${head}<div class="opts">${STARTERS.map(c=>`<button type="button" data-starter="${c}" aria-pressed="${ui.crop===c}">${CROPS[c].name}</button>`).join('')}</div>
+    <div class="pair"><button type="button" class="sub" data-step="2">戻る</button><button type="button" class="main" data-begin ${ui.crop?'':'disabled'}>農園をはじめる</button></div>`];
+}
+function wardrobeHtml(){
+  const W = WARDROBE[ui.wardrobe];
+  return `<div class="chips">${Object.entries(WARDROBE).map(([k,v])=>`<button type="button" data-ward="${k}" aria-pressed="${ui.wardrobe===k}">${v.label}</button>`).join('')}</div>
+      <div class="opts ${W.color?'colors':''}">${W.opts.map(([val,name,lv])=>{ const locked = lv && level()<lv, on = S.avatar[ui.wardrobe]===val;
+        return `<button type="button" data-wear="${val}" aria-pressed="${on}" ${locked?'disabled':''} aria-label="${W.label} ${name}">${W.color?`<i style="background:${hex(val)}"></i>`:name}${locked?`<small>Lv${lv}</small>`:''}</button>`; }).join('')}</div>`;
 }
 
 /* ---------- たぴログの画面 ---------- */
@@ -603,12 +649,8 @@ const VIEWS = {
     /* 上から順に：カレンダー → 選んだ日の記録 → その月のログ */
     return ['たぴログ', `<section>${LOGVIEW.cal()}</section><section id="logday">${LOGVIEW.day(key, d, isToday)}</section><section>${LOGVIEW.month()}</section>` + (canSave?'':'<p class="note">この環境では記録を保存できません。</p>')];
   },
-  avatar(){
-    const W = WARDROBE[ui.wardrobe];
-    return ['アバター', `<div class="chips">${Object.entries(WARDROBE).map(([k,v])=>`<button type="button" data-ward="${k}" aria-pressed="${ui.wardrobe===k}">${v.label}</button>`).join('')}</div>
-      <div class="opts ${W.color?'colors':''}">${W.opts.map(([val,name,lv])=>{ const locked = lv && level()<lv, on = S.avatar[ui.wardrobe]===val;
-        return `<button type="button" data-wear="${val}" aria-pressed="${on}" ${locked?'disabled':''} aria-label="${W.label} ${name}">${W.color?`<i style="background:${hex(val)}"></i>`:name}${locked?`<small>Lv${lv}</small>`:''}</button>`; }).join('')}</div>`];
-  },
+  avatar(){ return ['アバター', wardrobeHtml()]; },
+  setup(){ return setupView(); },
   book(){
     const all = [...Object.keys(CROPS).map(c=>({id:c, crop:c, name:CROPS[c].name})), ...VARIETIES.map(v=>({id:v.id, crop:v.crop, name:v.name, tag:v.season?{spring:'春',summer:'夏',autumn:'秋',winter:'冬'}[v.season]+'限定':'希少'}))];
     const got = all.filter(a=>S.harvest[a.id]).length;
@@ -621,7 +663,8 @@ const VIEWS = {
     return ['わたしの家と庭', `<p class="note">農園レベル${level()}　次のレベルまで${60-S.xp%60}</p>
       <h3>屋根の色</h3><div class="opts">${roofs.map(([[c,n],i])=>`<button type="button" data-roof="${i}" aria-pressed="${S.roof===i}"><i style="background:${hex(c)}"></i>${n}</button>`).join('')}</div>
       <h3>庭の飾り</h3>${mine.length?`<ul class="list">${mine.map(d=>`<li><button type="button" data-decor="${d.id}"><span>${d.name}<small>${S.decor.includes(d.id)?'置いてあります（押すとしまう）':'しまってあります（押すと置く）'}</small></span></button></li>`).join('')}</ul>`:'<p class="note">まだ飾りがありません。</p>'}
-      <button type="button" class="main" data-nav="shop">ショップを開く</button>`];
+      <button type="button" class="main" data-nav="shop">ショップを開く</button>
+      <button type="button" class="sub" data-rename-farm>ニックネームを変える</button>`];
   },
   land(){ return ['これから広がる土地', `<p class="note">今月、1日${GOALS.perDay}つ以上チェックした日が${GOALS.monthDays}日になると、畑が3区画増えます。今は${monthDays()}日です。休んだ日があっても、農園は減りません。</p><button type="button" class="main" data-nav="habit">たぴログを開く</button>`]; }
 };
@@ -640,6 +683,10 @@ document.addEventListener('click', e=>{
   if(b.id==='ptbtn') return open('points');
   if(b.id==='viewbtn'){ S.view = rich() ? 'flat' : 'rich'; save(); buildScene(); cam = null; renderViewBtn(); return; }
   if(d.nav) return open(d.nav);
+  if('renameFarm' in d) return startSetup(false);
+  if(d.step) return setupStep(+d.step);
+  if(d.starter){ ui.crop = d.starter; S.plots[4] = {crop:ui.crop, stage:2, variety:null}; refreshPlot(4); save(); return renderSheet(); }
+  if('begin' in d) return finishSetup();
   if(d.care!==undefined){ care(+d.care); return close(); }
   if(d.harvest!==undefined){ harvest(+d.harvest); return close(); }
   if(d.plant) return plant(ui.plot, d.plant, d.variety||null);
@@ -687,6 +734,7 @@ document.addEventListener('click', e=>{
   if(d.time!==undefined){ preview.time = d.time||null; applyLight(); return renderSheet(); }
 });
 document.addEventListener('input', e=>{
+  if(e.target.id==='nick'){ ui.nameText = e.target.value; e.target.form.querySelector('.main').disabled = !ui.nameText.trim(); }
   if(e.target.id==='memo'){ day(logKey()).memo = e.target.value; save(); }
   const field = {extype:'type', exmin:'min', exname:'name'}[e.target.id];
   if(field) ui.draft[field] = e.target.value;
@@ -696,6 +744,7 @@ document.addEventListener('change', e=>{ if(e.target.id==='photo' && e.target.fi
 document.addEventListener('submit', e=>{
   e.preventDefault();
   if(e.target.id==='exform') return addExercise(e.target.querySelector('button'));
+  if(e.target.id==='nameform'){ if(!ui.nameText.trim()) return; document.activeElement?.blur(); return ui.full ? setupStep(2) : finishSetup(); }
   const v = $('newhabit')?.value.trim(); if(!v) return;
   S.habits.push({id:'h'+Date.now().toString(36), name:v, kind:'custom'}); save(); renderSheet();
 });
@@ -727,7 +776,7 @@ function frame(now){
   if(!busy && avatar.anim!=='walk' && !(ui.tab==='care'&&ui.careId) && avatar.root.position.y>0){
     const [x,z] = LAYOUT[layoutName].avatar; avatar.root.position.set(x,0,z);
   }
-  avatar.clasp = ui.tab==='avatar';
+  avatar.clasp = ui.tab==='avatar' || ui.tab==='setup';
   avatar.update(dt);
   for(const g of growing){ g.t += dt; const k = Math.min(1,g.t/0.7); g.g.scale.setScalar(1.15*(0.75+0.25*(k+Math.sin(k*Math.PI)*0.4))); }
   growing = growing.filter(g=>g.t<0.7);
@@ -753,7 +802,9 @@ setInterval(()=>{ const s = today()+timeOfDay(); if(s!==stamp){ const newDay = !
 
 avatar.build(S.avatar);
 resize(); addEventListener('resize', resize);
-renderHud(); renderNav(); renderCareBtn(); renderViewBtn(); save();
+renderHud(); renderNav(); renderCareBtn(); renderViewBtn(); renderName();
+if(!S.name) startSetup(untouched());
+save();
 /* URLの末尾が #tapilog なら、たぴログを開いた状態で始める */
 const fromHash = () => { if(location.hash==='#tapilog') open('habit'); if(location.hash==='#avatar') open('avatar'); };
 addEventListener('hashchange', fromHash); fromHash();

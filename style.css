@@ -238,3 +238,16 @@ body[data-tab=shop] #sheet{height:66%}
 #install b{display:block;color:var(--ink,#4a3524);font-size:13px}
 #install button{width:32px;height:32px;border-radius:50%;background:var(--line);font-size:17px;flex:none}
 body[data-tab] #install{display:none}
+
+/* 農園の名前と、はじめての設定 */
+#farmname{position:fixed;left:50%;transform:translateX(-50%);top:calc(102px + var(--safet));background:var(--wood2);color:#fff;border-radius:18px;padding:3px 14px;font-size:12px;font-weight:700;white-space:nowrap;pointer-events:none}
+body[data-tab] #farmname,body[data-tab=setup] #nav,body[data-tab=setup] #hud,body[data-tab=setup] #sheetclose,body[data-tab=setup] #install{display:none}
+body[data-tab=setup] #sheet{bottom:0;height:52%;padding-bottom:var(--safeb)}
+body[data-tab=setup][data-step="1"] #sheet{height:68%}
+body[data-tab=setup] .sheethead{min-height:52px}
+.stepno{margin:0 0 8px;font-size:12px;color:var(--sub)}
+#nameform label{display:block;font-size:13px;margin:0 0 6px}
+.pair{display:grid;grid-template-columns:1fr 2fr;gap:10px;align-items:end;margin-top:14px}
+.pair button{margin:0}
+.main:disabled{opacity:.45;cursor:default}
+@media (min-width:900px){ body[data-tab=setup] #sheet{bottom:16px;top:16px} }
