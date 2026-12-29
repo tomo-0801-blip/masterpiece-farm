@@ -20,6 +20,8 @@ let S = fresh(), canSave = true;
 try{ const raw = localStorage.getItem(KEY); if(raw) S = {...S, look:0, ...JSON.parse(raw)}; }catch(_){ canSave = false; }
 /* 2026-12: アバターを指定のイラスト風の見た目に一度だけ切り替える（あとから自由に変えられる） */
 if(S.look!==1){ S.avatar = {...DEFAULT_AVATAR}; S.look = 1; }
+/* あとから増えた項目（性別・大人子ども・持ち物など）を足す */
+S.avatar = {...DEFAULT_AVATAR, ...S.avatar};
 function save(){ try{ localStorage.setItem(KEY, JSON.stringify(S)); }catch(_){ canSave = false; } }
 const day = (k=today()) => S.log[k] || (S.log[k] = {done:[], rewarded:[], care:[], lesson:false, memo:''});
 const level = () => Math.floor(S.xp/60)+1;
@@ -502,7 +504,7 @@ function finishCare(el){
 }
 
 /* ---------- 画面 ---------- */
-const ui = {date:null, month:null, draft:{type:'ピラティス', name:'', min:''}, tab:'farm', plot:0, cat:'すべて', careId:null, newsId:null, wardrobe:'hairStyle', editing:false, delId:null};
+const ui = {date:null, month:null, draft:{type:'ピラティス', name:'', min:''}, tab:'farm', plot:0, cat:'すべて', careId:null, newsId:null, wardrobe:'preset', editing:false, delId:null};
 let practice = null;
 function stopPractice(){ clearInterval(practice?.h); practice = null; if(!busy) avatar.rest(); }
 const ICON = {
@@ -598,8 +600,26 @@ function setupView(){
 function wardrobeHtml(){
   const W = WARDROBE[ui.wardrobe];
   return `<div class="chips">${Object.entries(WARDROBE).map(([k,v])=>`<button type="button" data-ward="${k}" aria-pressed="${ui.wardrobe===k}">${v.label}</button>`).join('')}</div>
-      <div class="opts ${W.color?'colors':''}">${W.opts.map(([val,name,lv])=>{ const locked = lv && level()<lv, on = S.avatar[ui.wardrobe]===val;
+      ${ui.wardrobe==='preset' ? presetHtml() : ''}<div class="opts ${W.color?'colors':''}">${W.opts.map(([val,name,lv])=>{ const locked = lv && level()<lv, on = S.avatar[ui.wardrobe]===val;
         return `<button type="button" data-wear="${val}" aria-pressed="${on}" ${locked?'disabled':''} aria-label="${W.label} ${name}">${W.color?`<i style="background:${hex(val)}"></i>`:name}${locked?`<small>Lv${lv}</small>`:''}</button>`; }).join('')}</div>`;
+}
+
+/* 見本の小さな絵。最初に開いたときに一度だけ描く */
+let thumbs = null;
+function drawThumbs(){
+  const r = new THREE.WebGLRenderer({antialias:true, alpha:true, preserveDrawingBuffer:true});
+  r.setSize(150,200); r.outputEncoding = renderer.outputEncoding;
+  const sc = new THREE.Scene(), cam = new THREE.PerspectiveCamera(24, 0.75, 0.1, 20), a = new Avatar();
+  sc.add(new THREE.HemisphereLight(0xffffff, 0x8a9a6a, 0.85));
+  const sun = new THREE.DirectionalLight(0xfff1dc, 0.6); sun.position.set(2,4,3); sc.add(sun); sc.add(a.root);
+  cam.position.set(0,1.6,5.5); cam.lookAt(0,1.13,0);
+  const out = PRESETS.map(p=>{ a.build(p.look); a.update(0); a.root.rotation.y = 0.22; r.render(sc,cam); return r.domElement.toDataURL(); });
+  disposeGroup(a.root); r.dispose(); r.forceContextLoss();
+  return out;
+}
+function presetHtml(){
+  thumbs = thumbs || drawThumbs();
+  return `<div class="presets">${PRESETS.map((p,i)=>`<button type="button" data-preset="${i}"><img src="${thumbs[i]}" alt=""><span>${p.name}</span></button>`).join('')}</div>`;
 }
 
 /* ---------- たぴログの画面 ---------- */
@@ -861,6 +881,7 @@ document.addEventListener('click', e=>{
   if('edit' in d){ ui.editing = !ui.editing; ui.delId = null; return renderSheet(); }
   if(d.del){ if(ui.delId===d.del){ S.habits = S.habits.filter(h=>h.id!==d.del); ui.delId = null; save(); } else ui.delId = d.del; return renderSheet(); }
   if(d.ward){ ui.wardrobe = d.ward; return renderSheet(); }
+  if(d.preset!==undefined){ S.avatar = {...PRESETS[+d.preset].look, age:S.avatar.age}; save(); avatar.build(S.avatar); if(!busy) avatar.play('joy',0.9); return renderSheet(); }
   if(d.wear!==undefined){ const k = ui.wardrobe, val = WARDROBE[k].opts.find(o=>String(o[0])===d.wear)[0]; S.avatar[k] = val; save(); avatar.build(S.avatar); if(!busy) avatar.play('joy',0.9); return renderSheet(); }
   if(d.roof!==undefined){ const i = +d.roof; if(!S.roofs.includes(i)){ if(S.res.coin<ROOFS[i][2]) return; S.res.coin -= ROOFS[i][2]; S.roofs.push(i); } S.roof = i; save(); buildScene(); renderHud(); return renderSheet(); }
   if(d.decor){ const it = DECOR.find(x=>x.id===d.decor); S.owned = S.owned||[];
