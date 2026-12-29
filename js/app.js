@@ -22,6 +22,7 @@ try{ const raw = localStorage.getItem(KEY); if(raw) S = {...S, look:0, ...JSON.p
 if(S.look!==1){ S.avatar = {...DEFAULT_AVATAR}; S.look = 1; }
 /* あとから増えた項目（性別・大人子ども・持ち物など）を足す */
 S.avatar = {...DEFAULT_AVATAR, ...S.avatar};
+if(S.avatar.skin===0xffe0c7) S.avatar.skin = DEFAULT_AVATAR.skin;
 function save(){ try{ localStorage.setItem(KEY, JSON.stringify(S)); }catch(_){ canSave = false; } }
 const day = (k=today()) => S.log[k] || (S.log[k] = {done:[], rewarded:[], care:[], lesson:false, memo:''});
 const level = () => Math.floor(S.xp/60)+1;
@@ -610,10 +611,10 @@ function drawThumbs(){
   const r = new THREE.WebGLRenderer({antialias:true, alpha:true, preserveDrawingBuffer:true});
   r.setSize(150,200); r.outputEncoding = renderer.outputEncoding;
   const sc = new THREE.Scene(), cam = new THREE.PerspectiveCamera(24, 0.75, 0.1, 20), a = new Avatar();
-  sc.add(new THREE.HemisphereLight(0xffffff, 0x8a9a6a, 0.85));
-  const sun = new THREE.DirectionalLight(0xfff1dc, 0.6); sun.position.set(2,4,3); sc.add(sun); sc.add(a.root);
-  cam.position.set(0,1.6,5.5); cam.lookAt(0,1.13,0);
-  const out = PRESETS.map(p=>{ a.build(p.look); a.update(0); a.root.rotation.y = 0.22; r.render(sc,cam); return r.domElement.toDataURL(); });
+  sc.add(new THREE.HemisphereLight(0xfff6ea, 0xc2a98a, 0.92));
+  const sun = new THREE.DirectionalLight(0xfff0d8, 0.52); sun.position.set(-2.5,3,4); sc.add(sun); sc.add(a.root);
+  cam.position.set(0,1.35,5.75); cam.lookAt(0,1.16,0);
+  const out = PRESETS.map(p=>{ a.build(p.look); a.update(0); a.root.rotation.y = 0.36; r.render(sc,cam); return r.domElement.toDataURL(); });
   disposeGroup(a.root); r.dispose(); r.forceContextLoss();
   return out;
 }

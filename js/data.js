@@ -89,7 +89,7 @@ const WARDROBE = {
   face:{label:'顔', opts:[['smile','にっこり'],['grin','えがお'],['laugh','大わらい'],['calm','おだやか'],['round','ぱっちり'],['wink','ウインク']]},
   hairStyle:{label:'髪型', opts:[['short','ショート'],['spiky','ツンツン'],['fluffy','ふんわり'],['curly','くるくる'],['bob','ボブ'],['bun','おだんご'],['pony','ポニーテール'],['long','ロング'],['wave','ゆるウェーブ']]},
   hairColor:{label:'髪色', color:true, opts:[[0x3a2a22,'黒茶'],[0x6b432b,'栗色'],[0x7a4a31,'ミルクブラウン'],[0xa8713d,'明るい茶'],[0x1d1b1f,'黒'],[0x9b9a9e,'グレー'],[0x8a3f36,'赤茶'],[0xc0a983,'アッシュベージュ'],[0xd57f93,'ピンク']]},
-  skin:{label:'肌の色', color:true, opts:[[0xffe0c7,'1'],[0xf6cba6,'2'],[0xe2ab7e,'3'],[0xbd8259,'4'],[0x8a5a3c,'5']]},
+  skin:{label:'肌の色', color:true, opts:[[0xffd2a2,'1'],[0xf6cba6,'2'],[0xe2ab7e,'3'],[0xbd8259,'4'],[0x8a5a3c,'5']]},
   topStyle:{label:'服', opts:[['tee','Tシャツ'],['tank','スポーツウェア'],['jacket','ジャケット'],['hoodie','パーカー'],['knit','ニット'],['zip','ジップ上着'],['overalls','オーバーオール'],['blouse','ブラウス'],['coat','白衣'],['twist','ねじりの長袖']]},
   top:{label:'服の色', color:true, opts:[[0x9daa8c,'セージ'],[0xf4efe4,'生成り'],[0x5f8f7b,'深緑'],[0xd9735b,'れんが'],[0x39435c,'紺'],[0x2f2f34,'黒'],[0xd8a12f,'からし'],[0xc88bb0,'藤色',5]]},
   bottomStyle:{label:'ボトムス', opts:[['pants','パンツ'],['shorts','ハーフパンツ'],['leggings','レギンス'],['skirt','ロングスカート']]},
@@ -99,7 +99,7 @@ const WARDROBE = {
   acc:{label:'めがね・飾り', opts:[['none','なし'],['glasses','丸めがね'],['headphones','ヘッドホン'],['beard','あごひげ'],['scarf','スカーフ',2],['flower','髪かざり',3],['towel','首かけタオル',5]]},
   item:{label:'持ち物', opts:[['none','なし'],['backpack','リュック'],['camera','カメラ'],['mat','ヨガマット'],['basket','野菜かご'],['book','本'],['laptop','パソコン']]}
 };
-const DEFAULT_AVATAR = {gender:'f', age:'adult', hairStyle:'wave', hairColor:0x7a4a31, skin:0xffe0c7, face:'grin', topStyle:'twist', top:0x9daa8c, bottomStyle:'pants', bottom:0x2f2f34, shoes:0xf5f2ea, hat:'none', acc:'none', item:'none'};
+const DEFAULT_AVATAR = {gender:'f', age:'adult', hairStyle:'wave', hairColor:0x7a4a31, skin:0xffd2a2, face:'grin', topStyle:'twist', top:0x9daa8c, bottomStyle:'pants', bottom:0x2f2f34, shoes:0xf5f2ea, hat:'none', acc:'none', item:'none'};
 /* 見本。選んだあとで1つずつ変えられる */
 const look = (name, o) => ({name, look:{...DEFAULT_AVATAR, face:'smile', ...o}});
 const PRESETS = [

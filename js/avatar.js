@@ -12,12 +12,12 @@ function lockGeo(points, r, tip){
     side.normalize();
     const out = new THREE.Vector3().crossVectors(side, tan).normalize();
     const w = t<0.4 ? r*(0.55+0.45*Math.sin(t/0.4*Math.PI/2)) : tip+(r-tip)*Math.cos((t-0.4)/0.6*Math.PI/2)**0.75;
-    const along = 0.84 + 0.24*Math.sin(Math.min(1,t*1.15)*Math.PI);
+    const along = 0.95 + 0.09*Math.sin(Math.min(1,t*1.15)*Math.PI);
     for(let k=0;k<=M;k++){
-      const a = k/M*TAU, ridge = Math.cos(a*6), R = w*(1+0.07*ridge);
+      const a = k/M*TAU, ridge = Math.cos(a*6), R = w*(1+0.035*ridge);
       const q = p.clone().addScaledVector(side, Math.cos(a)*R).addScaledVector(out, Math.sin(a)*R*0.6);
       pos.push(q.x,q.y,q.z);
-      shade.push(along*(0.93+0.09*ridge)*(Math.sin(a)<0.2 ? 0.86 : 1));
+      shade.push(along*(0.97+0.04*ridge)*(Math.sin(a)<0.2 ? 0.93 : 1));
     }
   }
   for(let i=0;i<N;i++) for(let k=0;k<M;k++){ const A = i*(M+1)+k, B = A+M+1; index.push(A,A+1,B+1, A,B+1,B); }
@@ -36,33 +36,112 @@ function faceGeo(){
     for(let i=0;i<p.count;i++){
       const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
       /* ほっぺをふっくら、あごを少し平らに */
-      const cheek = 1 + 0.07*Math.exp(-((y+0.38)**2)/0.09);
+      const cheek = 1 + 0.09*Math.exp(-((y+0.38)**2)/0.09);
       p.setXYZ(i, x*HX*cheek, (y<-0.8 ? -0.8+(y+0.8)*0.7 : y)*HY, z*HZ);
     }
     g.computeVertexNormals();
     return g;
   });
 }
-/* 前髪の面（頭の少し外側）。low(u) が下の縁の高さ */
-function bangsGeo(key, low){
-  return cached('bangs_'+key, ()=>{
-    const N = 72, M = 8, pos = [], nor = [];
-    const pt = (i,j) => {
-      const u = i/N*2-1, phi = u*1.12, y = 0.385 + (low(u,i)-0.385)*(j/M);
-      const k = Math.sqrt(Math.max(0.02, 1-(y/0.39)**2));
-      return [Math.sin(phi)*0.428*k, y+0.008, Math.cos(phi)*0.398*k + 0.004];
-    };
-    for(let i=0;i<N;i++) for(let j=0;j<M;j++) for(const [a,b] of [[i,j],[i,j+1],[i+1,j+1],[i,j],[i+1,j+1],[i+1,j]]){
-      const p = pt(a,b); pos.push(...p);
-      const n = new THREE.Vector3(p[0]/0.18, p[1]/0.16, p[2]/0.16).normalize(); nor.push(n.x,n.y,n.z);
+/* 髪：ひとかたまりの造形。頭をおおう面をつくり、生え際の形・溝・ふくらみを彫る。
+   end(phi) は毛先の高さ（頭の中心から）。phi は顔の正面が 0、左右が ±、後ろが ±π */
+const AX = 0.456, AY = 0.455, AZ = 0.425;
+const smooth = t => t*t*(3-2*t);
+function keys(list, a){
+  if(a<=list[0][0]) return list[0][1];
+  for(let i=1;i<list.length;i++) if(a<=list[i][0]){ const [a0,y0] = list[i-1], [a1,y1] = list[i]; return y0+(y1-y0)*smooth((a-a0)/(a1-a0)); }
+  return list[list.length-1][1];
+}
+/* ふくらみ（房・カール・束先）をてっぺんから頭全体に散らす */
+function lumpsOf(n, len, wid, h, {sharp=0.5, flow=0.7, seed=1}={}){
+  const r = rng(seed), out = [];
+  for(let i=0;i<n;i++){
+    const v = (i+0.5)/n, th = Math.acos(1-v*1.75), ph = i*2.399 + (r()-0.5)*0.5;
+    const c = new THREE.Vector3(Math.sin(th)*Math.sin(ph), Math.cos(th), Math.sin(th)*Math.cos(ph));
+    const down = new THREE.Vector3(Math.cos(th)*Math.sin(ph), -Math.sin(th), Math.cos(th)*Math.cos(ph));
+    const t = down.applyAxisAngle(c, flow + (r()-0.5)*0.7).normalize();
+    out.push({c, t, len:len*(0.85+r()*0.3), wid:wid*(0.85+r()*0.3), h:h*(0.8+r()*0.4), sharp});
+  }
+  return out;
+}
+function shellGeo(o){
+  const NP = 144, NV = 46, NL = 7, rows = NV+NL, pos = [], shade = [], index = [];
+  const n = new THREE.Vector3(), d = new THREE.Vector3();
+  const lumps = o.lumps || [];
+  const point = (phi, y, k, R) => pos.push(Math.sin(phi)*AX*k*R, y, Math.cos(phi)*AZ*k*R - 0.004);
+  for(let i=0;i<=NP;i++){
+    const phi = -Math.PI + i/NP*TAU, end = o.end(phi);
+    const top = Math.PI/2, arc = 0.66, L = end<0 ? arc-end : arc*Math.acos(Math.min(0.99,end/AY))/top;
+    let last;
+    for(let j=0;j<=NV;j++){
+      const v = j/NV, len = v*L;
+      let y, k;
+      if(len<=arc){ const th = len/arc*top; y = AY*Math.cos(th); k = Math.sin(th); }
+      else { y = -(len-arc); k = o.profile ? o.profile(y, end, phi) : Math.sqrt(Math.max(0.05, 1-(y/0.52)**2)); }
+      n.set(Math.sin(phi)*k, y/AY, Math.cos(phi)*k).normalize();
+      let bump = 0, rel = 1;
+      if(lumps.length){
+        let best = 0, top1 = 0.001;
+        for(const l of lumps){
+          d.copy(n).sub(l.c); const al = d.dot(l.t), pe = Math.max(0, d.lengthSq()-al*al), q = (al/l.len)**2 + pe/(l.wid*l.wid);
+          if(q<1){ const h = l.h*1.35*Math.pow(1-q, l.sharp); if(h>best){ best = h; top1 = l.h; } }
+        }
+        bump = best; rel = 0.7 + 0.46*Math.min(1, best/((top1*1.35)||1));
+      }
+      const extra = o.ridge ? o.ridge(phi, v, y) : null;
+      if(extra){ bump += extra[0]; rel *= extra[1]; }
+      /* 帽子の下は、ふくらませずに中へ収める */
+      let R = 1 + bump;
+      if(o.press!==undefined){ const f = smooth(Math.max(0, Math.min(1, (y-o.press+0.06)/0.09))); R = R*(1-f) + 0.965*f; }
+      point(phi, y, k, R); shade.push(rel);
+      last = {y, k, R, rel};
     }
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(pos,3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor,3));
-    return g;
-  });
+    /* 毛先は内側へ丸めて、厚みを見せる */
+    for(let j=1;j<=NL;j++){
+      const a = j/NL*2.3;
+      point(phi, last.y - 0.028*Math.sin(a) + 0.014*(1-Math.cos(a)), last.k, last.R - 0.085*(1-Math.cos(a)));
+      shade.push(last.rel*(1-0.06*j/NL));
+    }
+  }
+  const W = rows+1;
+  for(let i=0;i<NP;i++) for(let j=0;j<rows;j++){ const A = i*W+j, B = A+W; index.push(A,A+1,B+1, A,B+1,B); }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos,3));
+  g.setAttribute('shade', new THREE.Float32BufferAttribute(shade,1));
+  g.setIndex(index); g.computeVertexNormals();
+  /* 継ぎ目と、てっぺんの向きをそろえる */
+  const N = g.attributes.normal;
+  for(let j=0;j<W;j++){ const A = j, B = NP*W+j; d.set(N.getX(A)+N.getX(B), N.getY(A)+N.getY(B), N.getZ(A)+N.getZ(B)).normalize(); N.setXYZ(A,d.x,d.y,d.z); N.setXYZ(B,d.x,d.y,d.z); }
+  for(let i=0;i<=NP;i++) N.setXYZ(i*W,0,1,0);
+  return g.toNonIndexed();
+}
+/* 毛先を房に分ける切れ込み（0 が切れ込み、1 が房の中ほど） */
+const tooth = (phi, n, p=0) => Math.pow(Math.abs(Math.sin(phi*n/2+p)), 0.5);
+/* 髪型ごとの形 */
+function hairShape(st){
+  /* 左右同じ形の生え際 */
+  const line = (list, depth=0, n=14, p=0) => phi => keys(list, Math.abs(phi)) - depth*(1-tooth(phi,n,p));
+  const grooves = (n, amp, twist=0, from=0.15) => (phi,v) => { const t = tooth(phi + twist*v, n, 0.4), f = smooth(Math.min(1, Math.max(0,(v-from)/0.3))); return [amp*1.7*(t-0.7)*f, 1-((1-t)*0.34-0.05)*f]; };
+  const hang = (end, flare) => (y) => { const t = Math.min(1, y/end); return 1 + flare*Math.sin(t*Math.PI*0.8) - 0.2*t*t*t*t; };
+  const side = (p, front) => phi => (Math.abs(phi)<1.0 ? front(phi) : p(phi));
+  if(st==='short'){
+    const edge = line([[0,0.16],[0.6,0.17],[0.9,0.1],[1.1,0.02],[1.4,0.07],[1.8,0.02],[2.2,-0.13],[3.2,-0.17]], 0.075, 15, 0.6);
+    /* 分け目から横へ流れる前髪 */
+    return {end:phi => edge(phi) + (Math.abs(phi)<1.1 ? 0.085*Math.sin(phi*1.5+0.3)*(1-(phi/1.1)**2) : 0), lumps:lumpsOf(34, 0.62, 0.25, 0.085, {flow:0.95, seed:3}), ridge:grooves(17, 0.035, 0.9, 0.45)};
+  }
+  if(st==='fluffy') return {end:line([[0,0.12],[0.6,0.14],[1.0,-0.02],[1.3,-0.05],[1.9,-0.1],[3.2,-0.2]], 0.095, 13, 0.3), lumps:lumpsOf(30, 0.6, 0.27, 0.13, {flow:0.8, seed:7}), ridge:grooves(15, 0.04, 1.3, 0.35)};
+  if(st==='spiky') return {end:line([[0,0.23],[0.7,0.19],[1.05,0.05],[1.4,0.07],[2.1,-0.08],[3.2,-0.14]], 0.05, 17), lumps:lumpsOf(46, 0.42, 0.19, 0.25, {sharp:1.15, flow:2.7, seed:5})};
+  if(st==='curly') return {end:line([[0,0.17],[0.6,0.16],[0.95,0.03],[1.35,-0.04],[1.8,-0.12],[3.2,-0.2]], 0.045, 19), lumps:lumpsOf(95, 0.23, 0.23, 0.115, {flow:0, seed:11})};
+  if(st==='bob') return {end:line([[0,0.112],[0.72,0.105],[0.86,0.0],[1.05,-0.4],[2.2,-0.45],[3.2,-0.42]], 0.028, 20, 1.57), profile:hang(-0.45, 0.12), ridge:grooves(20, 0.022)};
+  if(st==='long') return {end:line([[0,0.115],[0.72,0.1],[0.86,-0.02],[1.05,-0.5],[2.2,-0.64],[3.2,-0.6]], 0.035, 20, 1.57), profile:hang(-0.64, 0.08), ridge:grooves(20, 0.028)};
+  if(st==='bun') return {end:line([[0,0.115],[0.74,0.12],[0.95,0.02],[1.2,0.03],[1.6,0.0],[2.2,-0.16],[3.2,-0.19]], 0.03, 19, 1.57), ridge:grooves(19, 0.022)};
+  if(st==='pony') return {end:side(line([[0,0.1],[1.0,0.02],[1.4,0.04],[2.2,-0.12],[3.2,-0.14]], 0.04, 16), phi => 0.13 + 0.07*phi - 0.045*(1-tooth(phi,14,1.2))), ridge:grooves(17, 0.028, 0.8)};
+  /* ゆるウェーブ */
+  return {end:line([[0,0.14],[0.6,0.12],[0.86,-0.02],[1.05,-0.55],[2.2,-0.68],[3.2,-0.64]], 0.085, 22, 0.2), profile:hang(-0.68, 0.14),
+    ridge:(phi,v,y) => { const f = smooth(Math.min(1, Math.max(0,(0.12-y)/0.25))), w = Math.sin(y*19 + Math.sin(phi*3)*2.2 + phi*2), t = tooth(phi+w*0.09*f, 22, 0.2); return [(0.085*w*f) + 0.05*(t-0.7), 1-(1-t)*0.3 + 0.16*w*f]; }};
 }
 /* 大人と子どもの体の寸法 */
-const BODY = { adult:{hip:0.66, thigh:0.27, shin:0.29, torso:1, head:1.14, size:1}, child:{hip:0.50, thigh:0.19, shin:0.21, torso:0.82, head:1.08, size:0.82} };
+const BODY = { adult:{hip:0.62, thigh:0.24, shin:0.28, torso:0.94, head:1.3, size:0.96}, child:{hip:0.48, thigh:0.18, shin:0.2, torso:0.78, head:1.22, size:0.8} };
 const HANDHELD = ['basket','book','laptop','mat'];
 class Avatar{
   constructor(){
@@ -83,7 +162,7 @@ class Avatar{
     const overall = ts==='overalls', shirt = overall ? white : ts==='jacket' ? white : top;
     const longSleeve = ['twist','jacket','hoodie','knit','zip','coat','blouse','overalls'].includes(ts), bare = ts==='tank';
     const skirt = bs==='skirt', shorts = bs==='shorts';
-    const wT = man ? 0.235 : 0.21, wH = man ? 0.215 : 0.232;
+    const wT = man ? 0.258 : 0.232, wH = man ? 0.236 : 0.255;
     this.body = joint(this.root, 0,0,0);
     this.body.scale.setScalar(D.size);
     this.hips = joint(this.body, 0,D.hip,0, b=>{
@@ -98,14 +177,14 @@ class Avatar{
       const slim = bs==='leggings' ? 0.86 : 1;
       const up = joint(this.hips, s*0.11,-0.02,0, b=>{
         const c = skirt ? skin : bot;
-        b.rod(c,[0,0.03,0],[0,-D.thigh,0],0.11*slim,0.09*slim,{seg:14});
-        if(!shorts) b.ball(c,0,-D.thigh,0,0.09*slim);
+        b.rod(c,[0,0.03,0],[0,-D.thigh,0],0.122*slim,0.102*slim,{seg:14});
+        if(!shorts) b.ball(c,0,-D.thigh,0,0.102*slim);
       });
       const lo = joint(up, 0,-D.thigh,0, b=>{
         const c = shorts || skirt ? skin : bot, len = D.shin-0.1;
-        b.rod(c,[0,0,0],[0,-len,0],(c===skin?0.072:0.092*slim),(c===skin?0.064:bs==='leggings'?0.064:0.094),{seg:14});
-        if(shorts){ b.ball(skin,0,0,0,0.072); b.add(G.torus(1,0.2), mix(bot,0x000000,0.15), {pos:[0,0.03,0], rot:[Math.PI/2,0,0], scale:0.082}); }
-        if(bs==='pants') b.add(G.torus(1,0.24), mix(bot,0x000000,0.12), {pos:[0,-len,0], rot:[Math.PI/2,0,0], scale:0.085});
+        b.rod(c,[0,0,0],[0,-len,0],(c===skin?0.082:0.104*slim),(c===skin?0.072:bs==='leggings'?0.072:0.106),{seg:14});
+        if(shorts){ b.ball(skin,0,0,0,0.082); b.add(G.torus(1,0.2), mix(bot,0x000000,0.15), {pos:[0,0.03,0], rot:[Math.PI/2,0,0], scale:0.094}); }
+        if(bs==='pants') b.add(G.torus(1,0.24), mix(bot,0x000000,0.12), {pos:[0,-len,0], rot:[Math.PI/2,0,0], scale:0.097});
         /* ぽってりした靴 */
         const y = -D.shin+0.02;
         b.ball(shoe, 0,y-0.005,0.035, 0.108,0.082,0.15, {gloss:true, seg:20});
@@ -129,11 +208,11 @@ class Avatar{
         for(const s of [-1,1]) b.curve(top, [[s*0.1,0.37,0.15],[s*0.11,0.47,0.07],[s*0.105,0.45,-0.09]], 0.022,0.022, {dark:0, seg:8});
       }
       if(ts==='jacket'){
-        for(const s of [-1,1]){
-          b.ball(top, s*wT*0.68,0.2,0.055, wT*0.52,0.25,0.165, {seg:24, dark:0.06});
-          b.curve(lift, [[s*0.07,0.46,0.12],[s*0.115,0.34,front-0.005],[s*0.085,0.03,front+0.002]], 0.014,0.014, {dark:0, seg:8});
-        }
-        b.ball(top, 0,0.22,-0.05, wT*1.06,0.24,0.16, {seg:24});
+        b.add(G.cyl(0.8,1,28), top, {pos:[0,0.195,0], scale:[wT*1.25,0.41,0.206], dark:0.06});
+        b.ball(top, 0,0.39,0, wT*1.0,0.102,0.165, {seg:32, dark:0});
+        b.ball(top, 0,0.04,0, wT*1.23,0.066,0.204, {seg:24, dark:0});
+        b.add(G.cyl(0.8,1,28), white, {pos:[0,0.195,0.045], scale:[wT*0.6,0.415,front-0.028], dark:0});
+        for(const s of [-1,1]) b.curve(lift, [[s*0.055,0.465,0.135],[s*0.092,0.35,front+0.004],[s*0.066,0.045,front+0.008]], 0.016,0.012, {dark:0, seg:10});
       }
       if(ts==='hoodie'){
         b.ball(top, 0,0.43,-0.13, 0.2,0.11,0.13, {seg:24});
@@ -178,14 +257,14 @@ class Avatar{
       const sleeve = overall || ts==='jacket' ? (overall ? white : top) : top;
       const up = joint(this.torso, s*(wT*1.07),0.36,0, b=>{
         if(bare){ b.ball(skin,0,0,0,0.062); b.rod(skin,[0,0,0],[0,-0.18,0],0.062,0.052,{seg:12}); }
-        else if(longSleeve){ b.ball(sleeve,0,0,0,0.084); b.rod(sleeve,[0,0,0],[0,-0.18,0],0.084,0.07,{seg:14}); }
+        else if(longSleeve){ b.ball(sleeve,0,0,0,0.096); b.rod(sleeve,[0,0,0],[0,-0.18,0],0.096,0.082,{seg:14}); }
         else { b.ball(sleeve,0,0,0,0.084); b.rod(sleeve,[0,0,0],[0,-0.13,0],0.088,0.074,{seg:14}); b.rod(skin,[0,-0.11,0],[0,-0.18,0],0.055); }
       });
       const lo = joint(up, 0,-0.18,0, b=>{
-        if(longSleeve){ b.ball(sleeve,0,0,0,0.07); b.rod(sleeve,[0,0,0],[0,-0.13,0],0.07,0.064,{seg:14}); b.add(G.torus(1,0.3), mix(sleeve,0x000000,0.1), {pos:[0,-0.132,0], rot:[Math.PI/2,0,0], scale:0.054}); }
+        if(longSleeve){ b.ball(sleeve,0,0,0,0.082); b.rod(sleeve,[0,0,0],[0,-0.13,0],0.082,0.076,{seg:14}); b.add(G.torus(1,0.3), mix(sleeve,0x000000,0.1), {pos:[0,-0.132,0], rot:[Math.PI/2,0,0], scale:0.064}); }
         else { b.ball(skin,0,0,0,0.054); b.rod(skin,[0,0,0],[0,-0.15,0],0.054,0.048,{seg:12}); }
         /* まるいミトンの手 */
-        b.ball(skin,0,-0.19,0,0.074,0.08,0.066,{seg:16}); b.ball(skin,-s*0.048,-0.17,0.032,0.03);
+        b.ball(skin,0,-0.19,0,0.084,0.09,0.075,{seg:16}); b.ball(skin,-s*0.048,-0.17,0.032,0.03);
       });
       return {up, lo, s};
     });
@@ -216,31 +295,30 @@ class Avatar{
     const skin = a.skin, man = a.gender==='m', brow = mix(a.hairColor,0x000000,0.22);
     const open = a.face==='grin' || a.face==='laugh';
     for(const s of [-1,1]){
-      b.ball(skin, s*0.405,y-0.06,-0.02, 0.07,0.092,0.05, {seg:16});
-      b.ball(mix(skin,0xe0785a,0.2), s*0.43,y-0.06,0.015, 0.032,0.048,0.022, {dark:0});
+      b.ball(skin, s*0.425,y-0.065,-0.02, 0.085,0.108,0.055, {seg:20});
+      b.ball(mix(skin,0xe0785a,0.2), s*0.455,y-0.065,0.022, 0.038,0.056,0.022, {dark:0});
       const shut = a.face==='laugh' || a.face==='calm' || (a.face==='wink' && s===1);
-      const ex = s*0.145, ey = -0.022, z = surf(ex,ey);
-      b.push([ex, y+ey, z], [0.04, s*0.34, 0]);
-      if(shut) b.curve(0x3a2418, [[-0.052,a.face==='calm'?0.012:-0.012,0.006],[0,a.face==='calm'?-0.018:0.028,0.016],[0.052,a.face==='calm'?0.012:-0.012,0.006]], 0.011,0.011, {dark:0, seg:8});
+      const ex = s*0.157, ey = -0.025, z = surf(ex,ey);
+      b.push([ex, y+ey, z], [0.04, s*0.36, 0]);
+      if(shut) b.curve(0x4a2a1a, [[-0.06,a.face==='calm'?0.014:-0.016,0.006],[-0.032,a.face==='calm'?-0.01:0.018,0.016],[0,a.face==='calm'?-0.02:0.03,0.018],[0.032,a.face==='calm'?-0.01:0.018,0.016],[0.06,a.face==='calm'?0.014:-0.016,0.006]], 0.012,0.012, {dark:0, seg:8});
       else {
-        const k = a.face==='round' ? 1.14 : 1;
-        b.ball(0xfffaf4, 0,0,-0.008, 0.064*k,0.074*k,0.022, {dark:0, seg:20});
-        b.ball(0x56331f, -s*0.004,-0.002,0.006, 0.05*k,0.064*k,0.018, {gloss:true, seg:20});
-        b.ball(0x22130c, -s*0.004,-0.004,0.018, 0.028*k,0.038*k,0.01, {dark:0, seg:14});
-        b.ball(0xffffff, 0.018,0.024*k,0.029, 0.017,0.019,0.006, {dark:0, seg:10});
-        b.ball(0xffffff, -0.017,-0.026*k,0.028, 0.008,0.008,0.004, {dark:0, seg:8});
-        b.curve(0x3a2418, [[-s*0.052,0.046*k,0.012],[0,0.074*k,0.024],[s*0.052,0.05*k,0.012],[s*0.07,0.026,0.004]], man?0.006:0.01, man?0.005:0.008, {dark:0, seg:7});
-        if(!man) b.curve(0x3a2418, [[s*0.056,0.044,0.01],[s*0.088,0.062,0.004]], 0.006,0.002, {dark:0, seg:3});
+        /* お手本の目：縦長の白目いっぱいに、大きなこげ茶の瞳と光 */
+        const k = a.face==='round' ? 1.34 : 1.2;
+        b.ball(0xfffcf8, 0,0,-0.01, 0.066*k,0.078*k,0.022, {dark:0, seg:24});
+        b.ball(0x6b4128, -s*0.006,0.002,0.003, 0.052*k,0.065*k,0.018, {dark:0.25, seg:24});
+        b.ball(0x2a160c, -s*0.006,0.006,0.015, 0.033*k,0.042*k,0.01, {dark:0, seg:20});
+        b.ball(0xffffff, -s*0.006+0.019,0.03*k,0.026, 0.017,0.018,0.006, {dark:0, seg:16});
+        if(!man) b.curve(0x4a2a1a, [[s*0.045,0.063*k,0.006],[s*0.072,0.042,0.0]], 0.007,0.004, {dark:0, seg:5});
       }
       b.pop();
       const lift = a.face==='laugh' ? 0.012 : 0;
-      b.curve(brow, [[s*0.085,y+0.094+lift,surf(0.085,0.094)+0.006],[s*0.145,y+0.116+lift,surf(0.145,0.116)+0.01],[s*0.205,y+0.096+lift,surf(0.205,0.096)+0.006]], man?0.014:0.009, man?0.012:0.008, {dark:0, seg:7});
-      b.push([s*0.235, y-0.118, surf(0.235,-0.118)-0.002], [0.3, s*0.7, 0]);
-      b.ball(mix(skin,0xff6f61,man?0.22:0.34), 0,0,0, 0.056,0.034,0.01, {dark:0, seg:14});
+      b.curve(brow, [[s*0.092,y+0.112+lift,surf(0.092,0.112)+0.004],[s*0.135,y+0.134+lift,surf(0.135,0.134)+0.008],[s*0.19,y+0.122+lift,surf(0.19,0.122)+0.004]], man?0.019:0.014, man?0.016:0.012, {dark:0, seg:10});
+      b.push([s*0.245, y-0.118, surf(0.245,-0.118)-0.004], [0.3, s*0.72, 0]);
+      b.ball(mix(skin,0xff7a62,0.2), 0,0,0, 0.058,0.036,0.009, {dark:0, seg:20});
       b.pop();
     }
-    /* 小さな三角の鼻 */
-    b.add(G.cone(3), mix(skin,0xe8733f,0.45), {pos:[0,y-0.092,surf(0,-0.092)+0.008], rot:[0.12,Math.PI,Math.PI], scale:[0.036,0.052,0.02], dark:0});
+    /* お手本の、橙色の小さな三角の鼻 */
+    b.add(G.cone(3), mix(skin,0xf0702c,0.72), {pos:[0,y-0.082,surf(0,-0.082)+0.006], scale:[0.042,0.062,0.028], dark:0});
     const my = -0.165, mz = surf(0,my);
     if(open){
       const half = cached('halfdisc', ()=>new THREE.CircleGeometry(1,28,Math.PI,Math.PI));
@@ -249,129 +327,83 @@ class Avatar{
       b.add(half, 0xfffdf8, {pos:[0,-0.001,0.002], scale:[0.064,0.022,1], dark:0});
       b.ball(0xef8074, 0,-0.052,0.001, 0.04,0.018,0.004, {dark:0});
       b.pop();
-    } else b.curve(0xa4463c, [[-0.055,y+my+0.018,surf(0.055,my)+0.004],[0,y+my-0.016,mz+0.008],[0.055,y+my+0.018,surf(0.055,my)+0.004]], 0.01,0.01, {dark:0, seg:8});
-    if(a.acc==='beard') b.curve(mix(a.hairColor,skin,0.5), [[-0.19,-0.215],[-0.11,-0.27],[0,-0.285],[0.11,-0.27],[0.19,-0.215]].map(([x,dy])=>[x,y+dy,surf(x,dy)-0.006]), 0.032,0.032, {dark:0, seg:12});
+    } else b.curve(0x9a4a30, [[-0.052,y+my+0.014,surf(0.052,my)+0.004],[-0.028,y+my-0.006,surf(0.028,my)+0.006],[0,y+my-0.013,mz+0.007],[0.028,y+my-0.006,surf(0.028,my)+0.006],[0.052,y+my+0.014,surf(0.052,my)+0.004]], 0.008,0.008, {dark:0, seg:8});
+    if(a.acc==='beard'){
+      const r = rng(9), col = mix(a.hairColor,skin,0.42);
+      for(let i=0;i<420;i++){
+        const x = (r()-0.5)*0.5, dy = -0.195-r()*0.1 + x*x*1.15;
+        if(dy<-0.295 || (Math.abs(x)<0.07 && dy>-0.215)) continue;
+        b.ball(col, x*1.04,y+dy,surf(x,dy)+0.003, 0.0055,0.0075,0.0045, {dark:0});
+      }
+    }
   }
   hair(b, a, y){
     const c = a.hairColor, st = a.hairStyle;
-    const light = mix(c,0xffd9b0,0.09), deep = mix(c,0x000000,0.16), base = mix(c,0x000000,0.24);
-    const tone = i => [c, light, c, deep][((i%4)+4)%4];
     const hatted = ['cap','backcap','straw','beret'].includes(a.hat);
-    const lock = (pts, r, col=c, tip=0.008) => b.add(lockGeo(pts.map(p=>[p[0],y+p[1],p[2]]), r, tip), col, {dark:0});
-    /* 束のすき間から見える下地 */
-    b.add(cached('haircap3', ()=>new THREE.SphereGeometry(1,32,18,0,Math.PI*2,0,Math.PI*0.34)), base, {pos:[0,y+0.01,-0.008], rot:[-0.16,0,0], scale:[0.418,0.395,0.392], dark:0});
-    b.add(cached('hairback3', ()=>new THREE.SphereGeometry(1,32,22,Math.PI,Math.PI,0,Math.PI*0.72)), base, {pos:[0,y,-0.008], scale:[0.418,0.392,0.392], dark:0.1});
-
-    /* 前髪。list は [毛先の横位置, 毛先の高さ]。flow は流れる向き */
-    const fringe = (list, r, flow=0) => list.forEach(([x,low],i)=>{
-      const start = hatted ? 0.2 : 0.4;
-      lock([[x*0.35-flow*0.11, start, hatted?0.24:0.09],[x*0.72-flow*0.06, hatted?0.19:0.34, hatted?0.29:0.31],[x-flow*0.01, hatted?0.15:0.22, surf(x,hatted?0.15:0.22)+(hatted?0.035:0.072)],[x+flow*0.07, ((hatted?0.15:0.22)+low)/2, surf(x,((hatted?0.15:0.22)+low)/2)+(hatted?0.035:0.058)],[x+flow*0.11, low, surf(x,low)+0.022]], r*(i%2?0.9:1.06), tone(i));
+    const press = hatted ? 0.19 : a.hat==='band' ? 0.27 : undefined;
+    const g = cached(`hair_${st}_${press}`, ()=>{
+      const shape = hairShape(st);
+      if(a.hat==='band'){
+        /* ヘアバンドのところだけ締めて、上はふくらませる */
+        const ridge = shape.ridge;
+        shape.ridge = (phi,v,py) => { const r = ridge ? ridge(phi,v,py) : [0,1]; return [r[0] - 0.1*Math.exp(-(((py-0.17)/0.065)**2)), r[1]]; };
+        delete shape.press;
+      } else if(press!==undefined) shape.press = press;
+      return shellGeo(shape);
     });
-    const blunt = () => {
-      b.add(bangsGeo('blunt3', u=> 0.15 - 0.3*u**6), deep, {pos:[0,y,0], dark:0});
-      fringe([[-0.3,0.04],[-0.205,0.095],[-0.103,0.082],[0,0.1],[0.103,0.085],[0.205,0.092],[0.3,0.035]], 0.07);
-    };
-    const swept = () => fringe([[-0.335,0.0],[-0.235,0.06],[-0.125,0.075],[-0.01,0.095],[0.11,0.125],[0.23,0.12],[0.32,0.03]], 0.082, 1);
-    /* 頭の丸みに沿って、てっぺんから垂らす束。顔の前は空ける */
-    const drape = (n, {end=-0.25, flare=1, curl=1, r=0.12, from=0.98, wave=0, back=0}) => {
-      for(let i=0;i<n;i++){
-        const ph = from + (TAU-2*from)*i/(n-1), sx = Math.sin(ph), cz = Math.cos(ph), pts = [];
-        const at = (rad, yy, dz=0) => pts.push([sx*rad, yy, cz*rad*0.93+dz]);
-        if(!hatted) at(0.1, 0.405);
-        at(0.31, 0.3); at(0.43, 0.13);
-        if(wave){
-          for(let k=1;k<=7;k++){ const t = k/7, w = Math.sin(t*11+i*1.7)*wave*Math.min(1,t*2);
-            at(0.43+0.05*Math.sin(t*Math.PI)*flare-0.07*t*t+w, 0.13+(end-0.13)*t*(i%2?1:0.9), back*t + (Math.abs(sx)>0.6 ? 0.12*t : 0)); }
-        } else {
-          at(0.455*flare, 0.13+(end-0.13)*0.5); at(0.45*flare*curl, 0.13+(end-0.13)*0.85); at(0.38*curl, end);
-        }
-        lock(pts, r*(i%2?0.92:1.05), tone(i));
-      }
-    };
-    /* てっぺんのつむじから流れる短い束 */
-    const crown = (n, r, lift, twist, len) => { if(hatted) return; for(let i=0;i<n;i++){
-      const ph = i/n*TAU + (i%2)*0.12;
-      const at = (th, rad) => { const q = ph + twist*th; return [Math.sin(th)*Math.sin(q)*0.41*rad, Math.cos(th)*0.39*rad, Math.sin(th)*Math.cos(q)*0.38*rad - 0.02]; };
-      const front = Math.cos(ph)>0.35, L = front ? 0.62 : len;
-      lock([at(0.08,1.02), at(L*0.55,1.1+lift*0.5), at(L,1.07+lift)], r, tone(i));
-    } };
-    /* 短い髪の、横と後ろ */
-    const sides = (n, low, r, out) => { for(let i=0;i<n;i++){
-      const ph = 1.15 + (TAU-2.3)*i/(n-1), sx = Math.sin(ph), cz = Math.cos(ph);
-      lock([[sx*0.3,hatted?0.18:0.29,cz*0.28],[sx*0.43,hatted?0.08:0.12,cz*0.4],[sx*0.44,low+0.09,cz*0.4],[sx*(0.42+out),low-(i%2)*0.04,cz*(0.38+out)+0.03]], r, tone(i+1));
-    } };
-
-    if(st==='short'){ crown(13, 0.12, 0.02, 0.55, 1.15); sides(12, -0.02, 0.085, 0); swept(); }
-    if(st==='fluffy'){
-      crown(11, 0.135, 0.1, 0.7, 1.2); swept();
-      for(const s of [-1,1]) for(let i=0;i<4;i++){
-        const ph = s*(1.2+i*0.55), sx = Math.sin(ph), cz = Math.cos(ph);
-        lock([[sx*0.3,0.3,cz*0.28],[sx*0.49,0.15,cz*0.45],[sx*0.43,0.02,cz*0.4],[sx*0.52,-0.09,cz*0.47+0.04]], 0.11, tone(i));
-      }
+    b.add(g, c, {pos:[0,y,0], dark:0.1});
+    const lock = (pts, r, tip=0.008) => b.add(lockGeo(pts.map(p=>[p[0],y+p[1],p[2]]), r, tip), c, {dark:0});
+    if(!hatted && (st==='short' || st==='fluffy')){
+      /* 房は頭の丸みにぴったり沿わせて、飛び出さないようにする */
+      const fat = st==='fluffy' ? 1.12 : 1, lift = st==='fluffy' ? 1.07 : 1.03;
+      const on = q => { const n = new THREE.Vector3(q[0]/AX, q[1]/AY, q[2]/AZ).normalize(); return [n.x*AX*lift, n.y*AY*lift, n.z*AZ*lift]; };
+      [[[0.12,0.45,0.02],[-0.12,0.4,0.27],[-0.34,0.23,0.3]], [[0.15,0.44,0.08],[-0.02,0.36,0.36],[-0.2,0.2,0.37]], [[0.17,0.44,0.1],[0.08,0.35,0.37],[-0.03,0.2,0.39]],
+       [[0.14,0.44,0.08],[0.26,0.35,0.33],[0.31,0.18,0.34]], [[0.08,0.45,-0.05],[0.34,0.35,0.12],[0.43,0.14,0.14]], [[-0.04,0.45,-0.06],[-0.32,0.37,0.08],[-0.44,0.16,0.1]],
+       [[0.02,0.46,-0.02],[-0.18,0.42,-0.2],[-0.36,0.22,-0.27]], [[0.04,0.46,-0.02],[0.2,0.42,-0.22],[0.36,0.22,-0.27]], [[0.0,0.45,-0.1],[0.02,0.33,-0.34],[-0.06,0.12,-0.42]]]
+      .forEach((pts,i)=>lock(pts.map(on), (i%2?0.085:0.1)*fat, 0.012));
     }
-    if(st==='spiky'){
-      sides(12, 0.02, 0.085, 0.02);
-      if(!hatted){
-        for(let i=0;i<26;i++){
-          const v = (i+0.5)/26, th = v*1.25, ph = i*2.399, x = Math.sin(th)*Math.sin(ph), yy = Math.cos(th), z = Math.sin(th)*Math.cos(ph);
-          if(z>0.35 && yy<0.7) continue;
-          lock([[x*0.36,yy*0.34,z*0.33],[x*0.48,yy*0.46+0.03,z*0.44],[x*0.56+0.05,yy*0.55+0.04,z*0.5+0.04]], 0.095, tone(i), 0.004);
-        }
-        for(let i=-3;i<=3;i++) lock([[i*0.07,0.3,0.24],[i*0.095,0.37,0.35],[i*0.115+0.03,0.47-Math.abs(i)*0.025,0.39]], 0.08, tone(i), 0.004);
-      }
+    if(!hatted && st==='spiky'){
+      const spike = (x,z,tx,ty,tz,r) => lock([[x,0.33,z],[(x+tx)/2,(0.33+ty)/2+0.05,(z+tz)/2],[tx,ty,tz]], r, 0.004);
+      for(let i=-3;i<=3;i++) spike(i*0.09,0.2, i*0.13+0.05, 0.6-Math.abs(i)*0.035, 0.36, 0.1);
+      for(let i=-3;i<=3;i++) spike(i*0.1,0.0, i*0.15+0.04, 0.66-Math.abs(i)*0.045, 0.04, 0.11);
+      for(let i=-2;i<=2;i++) spike(i*0.11,-0.18, i*0.17, 0.57-Math.abs(i)*0.04, -0.34, 0.11);
     }
-    if(st==='curly') for(let i=0;i<115;i++){
-      const v = (i+0.5)/115, th = Math.acos(1-v*1.55), ph = i*2.399;
-      const n = new THREE.Vector3(Math.sin(th)*Math.sin(ph), Math.cos(th), Math.sin(th)*Math.cos(ph));
-      if((n.z>0.42 && n.y<0.5) || (hatted && n.y>0.25)) continue;
-      const u = new THREE.Vector3(0,1,0).cross(n).normalize(), w = n.clone().cross(u), turn = i*1.3;
-      const p = new THREE.Vector3(n.x*0.425, n.y*0.41, n.z*0.39);
-      b.ball(deep, p.x,y+p.y,p.z, 0.075,0.07,0.075, {seg:12, dark:0});
-      lock([0,1,2,3,4].map(k=>{ const q = turn+k*1.25, R = 0.078-k*0.008;
-        return p.clone().addScaledVector(u, Math.cos(q)*R).addScaledVector(w, Math.sin(q)*R).addScaledVector(n, 0.045+k*0.01).toArray(); }), 0.064, tone(i), 0.016);
-    }
-    if(st==='bob'){ drape(13, {end:-0.33, flare:1.06, curl:0.98, r:0.125}); blunt(); }
-    if(st==='long'){ drape(12, {end:-0.62, flare:1, curl:1, r:0.13, back:-0.02}); blunt(); }
     if(st==='bun'){
-      drape(14, {end:-0.2, flare:0.95, curl:0.82, r:0.105, from:1.12});
-      blunt();
-      b.ball(deep, 0,y+0.47,-0.07, 0.15,0.14,0.15, {seg:24});
-      for(let i=0;i<7;i++){ const t = i/7*TAU;
-        lock([0,1,2,3].map(k=>{ const q = t+k*0.85, th = 0.45+k*0.62; return [Math.sin(th)*Math.sin(q)*0.175, 0.47+Math.cos(th)*0.16, -0.07+Math.sin(th)*Math.cos(q)*0.175]; }).reverse(), 0.07, tone(i)); }
-      for(const s of [-1,1]) lock([[s*0.37,0.14,0.17],[s*0.43,-0.06,0.17],[s*0.39,-0.2,0.2],[s*0.415,-0.31,0.22]], 0.032, c, 0.003);
+      if(!hatted){
+        b.add(cached('bunball', ()=>{
+          const g = new THREE.SphereGeometry(1,48,32), p = g.attributes.position, sh = [];
+          for(let i=0;i<p.count;i++){ const x = p.getX(i), yy = p.getY(i), z = p.getZ(i), t = tooth(Math.atan2(x,z)+yy*2.6, 9); const R = 1+0.11*(t-0.6); p.setXYZ(i,x*R,yy*R,z*R); sh.push(0.86+0.17*t); }
+          g.setAttribute('shade', new THREE.Float32BufferAttribute(sh,1)); g.computeVertexNormals(); return g;
+        }), c, {pos:[0,y+0.5,-0.08], scale:[0.175,0.16,0.17], dark:0.1});
+      }
+      for(const s of [-1,1]) lock([[s*0.37,0.14,0.18],[s*0.435,-0.05,0.17],[s*0.4,-0.2,0.2],[s*0.43,-0.32,0.23]], 0.033, 0.004);
     }
     if(st==='pony'){
-      drape(13, {end:-0.1, flare:0.96, curl:0.86, r:0.11, from:1.15}); swept();
-      b.ball(c, 0,y+0.2,-0.4, 0.12,0.12,0.12, {seg:24}); b.ball(0xe58a6a,0,y+0.18,-0.43,0.135,0.052,0.135);
-      for(const [dx,i] of [[-0.09,0],[0.09,1],[0,2]]) lock([[dx*0.3,0.19,-0.45],[dx,0.1,-0.59-(i===2?0.05:0)],[dx*1.5,-0.14,-0.57],[dx*0.9,-0.4,-0.45]], 0.12, tone(i));
-      for(const s of [-1,1]) lock([[s*0.35,0.16,0.19],[s*0.42,-0.04,0.18],[s*0.39,-0.21,0.21]], 0.034, c, 0.003);
-    }
-    if(st==='wave'){
-      drape(13, {end:-0.72, flare:1.1, r:0.11, from:1.0, wave:0.042, back:-0.03});
-      for(const s of [-1,1]) lock([[s*0.29,0.27,0.24],[s*0.41,0.06,0.23],[s*0.37,-0.12,0.27],[s*0.44,-0.3,0.27],[s*0.38,-0.5,0.3]], 0.062, light, 0.004);
-      b.add(bangsGeo('wave3', u=> 0.215 - 0.24*u**4 - 0.08*u*u), deep, {pos:[0,y,0], dark:0});
-      fringe([[-0.27,0.03],[-0.195,0.085],[-0.125,0.1],[-0.055,0.11],[0.05,0.115],[0.12,0.095],[0.19,0.09],[0.265,0.035]], 0.042);
+      b.ball(0xe58a6a,0,y+0.2,-0.43,0.12,0.052,0.12);
+      lock([[0,0.24,-0.4],[0,0.2,-0.58],[0.03,-0.05,-0.63],[0.08,-0.38,-0.48]], 0.17, 0.01);
+      for(const s of [-1,1]) lock([[s*0.36,0.16,0.19],[s*0.43,-0.04,0.18],[s*0.4,-0.21,0.22]], 0.032, 0.003);
     }
   }
   headwear(b, a, y){
     if(a.hat==='straw'){
       b.push([0,y+0.3,-0.03],[-0.2,0,0]);
-      b.add(G.cyl(0.92,1,32), 0xe8c479, {scale:[0.6,0.04,0.6]});
+      b.add(G.cyl(0.92,1,32), 0xe8c479, {scale:[0.63,0.045,0.63]});
       for(const r of [0.58,0.5,0.43]) b.add(G.torus(1,0.028), 0xd6ac5c, {pos:[0,0.018,0], rot:[Math.PI/2,0,0], scale:r});
-      b.ball(0xedcd85, 0,0.06,0, 0.4,0.23,0.4, {seg:24});
-      b.add(G.cyl(1,1,28), 0x7a4a34, {pos:[0,0.085,0], scale:[0.392,0.065,0.392]});
+      b.ball(0xedcd85, 0,0.06,0, 0.45,0.26,0.44, {seg:28});
+      b.add(G.cyl(1,1,28), 0x7a4a34, {pos:[0,0.085,0], scale:[0.442,0.07,0.432]});
       b.pop();
     }
     if(a.hat==='cap' || a.hat==='backcap'){
       const back = a.hat==='backcap', col = 0x35353b;
       b.push([0,y+0.15,-0.01],[-0.14,back?Math.PI:0,0]);
-      b.add(cached('cap2', ()=>new THREE.SphereGeometry(1,28,14,0,Math.PI*2,0,Math.PI/2)), col, {scale:[0.485,0.42,0.47], dark:0.1});
-      b.add(G.torus(1,0.05), mix(col,0x000000,0.2), {rot:[Math.PI/2,0,0], scale:0.473});
-      b.ball(mix(col,0x000000,0.12), 0,back?0.02:0.03,0.47, 0.24,0.032,0.2, {seg:20});
-      b.ball(col,0,0.39,0,0.045,0.03,0.045);
+      b.add(cached('cap2', ()=>new THREE.SphereGeometry(1,28,14,0,Math.PI*2,0,Math.PI/2)), col, {scale:[0.5,0.445,0.485], dark:0.1});
+      b.add(G.torus(1,0.05), mix(col,0x000000,0.2), {rot:[Math.PI/2,0,0], scale:0.49});
+      b.push([0,back?0.02:0.05,0.485],[back?0.16:-0.14,0,0]); b.ball(mix(col,0xffffff,0.08), 0,0,0.02, 0.3,0.045,0.27, {seg:28}); b.pop();
+      b.ball(col,0,0.44,0,0.045,0.03,0.045);
+      if(back) b.curve(mix(col,0xffffff,0.14), [[-0.15,0.05,-0.47],[-0.09,0.16,-0.455],[0,0.19,-0.445],[0.09,0.16,-0.455],[0.15,0.05,-0.47]], 0.02,0.02, {dark:0, seg:8});
       b.pop();
     }
-    if(a.hat==='band'){ b.add(G.torus(1,0.11), 0x2f2f34, {pos:[0,y+0.205,-0.005], rot:[Math.PI/2-0.1,0,0], scale:[0.392,0.37,0.5]}); }
+    if(a.hat==='band'){ b.add(G.torus(1,0.11), 0x2f2f34, {pos:[0,y+0.175,-0.005], rot:[Math.PI/2-0.08,0,0], scale:[0.44,0.415,0.48]}); }
     if(a.hat==='beret'){ b.push([0.05,y+0.37,-0.02],[0,0,-0.22]); b.ball(0xa4483f, 0,0,0, 0.45,0.13,0.43, {seg:24}); b.rod(0xa4483f,[0,0.09,0],[0.02,0.18,0],0.022); b.pop(); }
     if(a.hat==='crown') for(let i=0;i<14;i++){ const t=i*TAU/14, x=Math.sin(t)*0.42, z=Math.cos(t)*0.4; b.leaf(0x6aa83f,[x,y+0.27,z],0.14,t+1.6,0.2,{wide:0.4}); flower(b,x,y+0.3,z,[0xffffff,0xff9fb2,0xffd35a][i%3],0.058); }
     if(a.acc==='glasses'){
@@ -388,7 +420,7 @@ class Avatar{
     if(a.acc==='towel'){ for(const s of [-1,1]) b.box(0xfdfaf2, s*0.11,0.33,0.175, 0.085,0.28,0.04,0.02); b.add(G.torus(1,0.3,Math.PI), 0xfdfaf2, {pos:[0,0.46,0], rot:[-Math.PI/2,0,0], scale:0.135}); }
     if(a.acc==='headphones'){
       b.add(G.torus(1,0.18,Math.PI*1.3), 0x2b2b2f, {pos:[0,0.455,0.0], rot:[Math.PI/2,0,Math.PI*0.85], scale:0.165});
-      for(const s of [-1,1]){ b.ball(0x2b2b2f, s*0.135,0.43,0.155, 0.075,0.085,0.055, {gloss:true, seg:16}); b.ball(0x55555c, s*0.135,0.43,0.2, 0.038,0.045,0.016, {dark:0}); }
+      for(const s of [-1,1]){ b.ball(0x2b2b2f, s*0.155,0.43,0.16, 0.1,0.11,0.07, {gloss:true, seg:16}); b.ball(0x55555c, s*0.155,0.43,0.225, 0.052,0.06,0.02, {dark:0}); }
     }
   }
   /* 持ち物。hand が true のときは手に持つ物だけ */
@@ -396,24 +428,27 @@ class Avatar{
     const it = a.item;
     if(hand !== HANDHELD.includes(it)) return;
     if(it==='backpack'){
-      b.box(0x35353b, 0,0.2,-0.25, 0.34,0.36,0.17, 0.08);
-      b.box(0x46464d, 0,0.12,-0.345, 0.25,0.16,0.05, 0.025);
+      b.box(0x35353b, 0,0.2,-0.27, 0.48,0.44,0.22, 0.1);
+      b.box(0x46464d, 0,0.11,-0.39, 0.34,0.2,0.06, 0.028);
       for(const s of [-1,1]) b.curve(0x4a382c, [[s*0.13,0.36,-0.2],[s*0.15,0.45,-0.02],[s*0.15,0.36,0.15],[s*0.17,0.17,0.17],[s*0.2,0.07,0.05]], 0.026,0.026, {dark:0, seg:10});
     }
     if(it==='camera'){
+      b.push([-0.0,-0.076,-0.088],[0,0,0],1.4);
       for(const s of [-1,1]) b.curve(0x4a382c, [[s*0.09,0.46,0.08],[s*0.09,0.34,0.18],[s*0.075,0.21,0.21]], 0.015,0.015, {dark:0, seg:8});
       b.box(0x2b2b2f, 0,0.16,0.235, 0.21,0.13,0.08, 0.025);
       b.add(G.cyl(1,1,18), 0x1c1c20, {pos:[0,0.155,0.295], rot:[Math.PI/2,0,0], scale:[0.052,0.05,0.052], gloss:true});
       b.ball(0x5b7fa6, 0,0.155,0.323, 0.03,0.03,0.008, {gloss:true});
       b.box(0xd9d6cc, 0.065,0.235,0.235, 0.045,0.02,0.04, 0.008);
+      b.pop();
     }
     if(it==='mat'){
       b.push([-0.3,0.1,0.05],[0.55,0,-0.5]);
-      b.add(G.cyl(1,1,20), 0xd99aa8, {scale:[0.085,0.52,0.085]});
-      for(const e of [-1,1]) b.add(G.torus(1,0.14), 0xb97a8a, {pos:[0,e*0.262,0], rot:[Math.PI/2,0,0], scale:0.052});
+      b.add(G.cyl(1,1,20), 0xd99aa8, {scale:[0.115,0.6,0.115]});
+      for(const e of [-1,1]) b.add(G.torus(1,0.14), 0xb97a8a, {pos:[0,e*0.302,0], rot:[Math.PI/2,0,0], scale:0.072});
       b.pop();
     }
     if(it==='basket'){
+      b.push([-0.0,-0.063,-0.108],[0,0,0],1.45);
       b.add(G.cyl(1,0.78,18), 0xb9844a, {pos:[0,0.09,0.3], scale:[0.17,0.13,0.13]});
       for(const h of [0.05,0.095]) b.add(G.torus(1,0.06), 0x96652f, {pos:[0,h,0.3], rot:[Math.PI/2,0,0], scale:[0.16,0.122,0.16]});
       b.add(G.torus(1,0.12), 0xcf9a5c, {pos:[0,0.155,0.3], rot:[Math.PI/2,0,0], scale:[0.17,0.13,0.17]});
@@ -421,9 +456,12 @@ class Avatar{
         b.rod(0xef8a2c, [x*0.7,0.1,z], [x,0.25,z], 0.018,0.042, {seg:10});
         for(const k of [-1,0,1]) b.leaf(0x5d9a3c, [x,0.25,z], 0.11, k*1.9+t, 1.0, {wide:0.3});
       }
+      b.pop();
     }
     if(it==='book'){ b.box(0x6b3f3a, 0,0.17,0.255, 0.2,0.26,0.07, 0.015); b.box(0xf4efe4, 0,0.17,0.255, 0.21,0.235,0.045, 0.006); b.box(0x6b3f3a, -0.095,0.17,0.255, 0.035,0.262,0.074, 0.012); }
-    if(it==='laptop'){ b.push([0,0.17,0.29],[-0.12,0,0]); b.box(0xaeb4bb, 0,0,0, 0.4,0.26,0.028, 0.012, {gloss:true}); b.box(0x8f959c, 0,0,0.016, 0.34,0.2,0.004, 0.002); b.ball(0xe6e9ec,0,0,0.02,0.024,0.024,0.004,{dark:0}); b.pop(); }
+    if(it==='laptop'){
+      b.push([-0.0,-0.0255,-0.0435],[0,0,0],1.15); b.push([0,0.17,0.29],[-0.12,0,0]); b.box(0xaeb4bb, 0,0,0, 0.4,0.26,0.028, 0.012, {gloss:true}); b.box(0x8f959c, 0,0,0.016, 0.34,0.2,0.004, 0.002); b.ball(0xe6e9ec,0,0,0.02,0.024,0.024,0.004,{dark:0}); b.pop();   b.pop();
+    }
   }
   play(anim, seconds=2.2, done){ this.anim = anim; this.t = 0; this.duration = seconds; this.done = done; this.target = null; }
   walkTo(x,z, then){
