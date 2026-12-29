@@ -1,19 +1,97 @@
 /* 分身。お手本の絵を1枚の立ち絵として立たせ、傾き・弾み・伸び縮みで動きを表す。 */
 'use strict';
 const PX = 0.0056;                       // 絵の1ドットの大きさ
-/* 子どもの体型：あごより上（頭）はそのまま、胴と脚だけを短く細くする。NECK は各人のあごの高さ（絵のドット） */
-const NECK = [190,183,190,196,185,182,188,188,185,185];
-const CHILD = {long:0.6, wide:0.8};
+/* 子ども：顔は目を大きく、目鼻を下げ、ほっぺをふっくら。あごより下の胴と脚は短く細くする。数字はすべて絵のドット */
+const NECK = [190,183,190,196,185,182,188,200,185,185];
+const CHILD = {long:0.6, wide:0.78, pad:30};
+/* 左目・右目・口の中心 */
+const FACE = [[117,117,188,105,163,138], [87,108,160,97,131,125], [103,106,173,90,147,125], [122,121,193,106,165,142], [118,113,185,98,162,135],
+  [110,120,188,107,160,138], [106,95,178,76,155,117], [115,117,183,95,163,137], [92,118,165,95,140,132], [125,115,197,94,172,132]];
+/* ひげのある人は、子どもではひげを消す。囲みの中を、すぐ上の肌の色で塗り直す */
+const BEARD = {7:[[66,174],[100,176],[140,168],[174,150],[204,138],[224,146],[224,166],[206,190],[176,202],[120,202],[84,196],[66,188]]};
+function shave(x, w, h, poly){
+  const im = x.getImageData(0,0,w,h), d = im.data;
+  const xs = poly.map(p=>p[0]), from = Math.min(...xs), to = Math.max(...xs), span = [], tone = [];
+  for(let px=from; px<=to; px++){
+    const cut = [];
+    for(let i=0;i<poly.length;i++){
+      const [x0,y0] = poly[i], [x1,y1] = poly[(i+1)%poly.length];
+      if((x0<=px && px<x1) || (x1<=px && px<x0)) cut.push(y0+(y1-y0)*(px-x0)/(x1-x0));
+    }
+    if(cut.length<2) continue;
+    const top = Math.round(Math.min(...cut)), c = [0,0,0]; let n = 0;
+    for(let y=top-6; y<top; y++){ const i = (y*w+px)*4; if(d[i+3]>200 && d[i]>170){ c[0]+=d[i]; c[1]+=d[i+1]; c[2]+=d[i+2]; n++; } }
+    span[px] = [top, Math.round(Math.max(...cut))];
+    if(n) tone[px] = c.map(v=>v/n);
+  }
+  for(let px=from; px<=to; px++){
+    if(!span[px]) continue;
+    const c = [0,0,0]; let n = 0;
+    for(let k=-8;k<=8;k++) if(tone[px+k]){ tone[px+k].forEach((v,j)=>c[j]+=v); n++; }
+    if(!n) continue;
+    const [top,bot] = span[px];
+    for(let y=top;y<=bot;y++){
+      const i = (y*w+px)*4, t = (y-top)/Math.max(1,bot-top);
+      /* 服の黄色と、ほぼ透明な所はそのまま */
+      if(d[i+3]<40 || (y>192 && d[i]<72) || (y>182 && d[i+1]>d[i]*0.69 && d[i+2]<d[i+1]*0.5)) continue;
+      const soft = Math.min(1, (y-top)/4);
+      for(let j=0;j<3;j++) d[i+j] = d[i+j]*(1-soft) + c[j]/n*(1-0.13*t*t)*soft;
+    }
+  }
+  x.putImageData(im,0,0);
+}
+const bump = q => q<1 ? (1-q)*(1-q) : 0;
+/* 頭の部分をゆがめて、子どもらしい顔にする */
+function babyFace(n, src, w, h){
+  const [ax,ay,bx,by,mx,my] = FACE[n], neck = NECK[n], pad = CHILD.pad;
+  const fx = (ax+bx+mx)/3, fy = (ay+by+my)/3, grow = n===4 ? 0.22 : 0.37, drop = 11;
+  const out = document.createElement('canvas'); out.width = w+pad*2; out.height = neck;
+  const o = out.getContext('2d'), im = o.createImageData(out.width, neck), d = im.data;
+  const s = src.getContext('2d').getImageData(0,0,w,h).data;
+  for(let Y=0; Y<neck; Y++) for(let X=0; X<out.width; X++){
+    /* 首の近くでは元の形に戻して、体とつながるようにする */
+    const keep = Math.min(1, (neck-Y)/16);
+    let x = X-pad, y = Y;
+    x = fx + (x-fx)/(1 + 0.2*keep*bump(((y-my)/58)**2));
+    y -= drop*keep*bump(((x-fx)**2+(y-fy)**2)/(88*88));
+    for(const [ex,ey] of [[ax,ay+drop],[bx,by+drop]]){
+      const f = 1 - grow*bump(((x-ex)**2+(y-ey)**2)/(38*38));
+      x = ex+(x-ex)*f; y = ey+(y-ey)*f;
+    }
+    const x0 = Math.floor(x), y0 = Math.floor(y), u = x-x0, v = y-y0;
+    let r = 0, g = 0, b = 0, al = 0;
+    for(const [i,j,wt] of [[0,0,(1-u)*(1-v)],[1,0,u*(1-v)],[0,1,(1-u)*v],[1,1,u*v]]){
+      const px = x0+i, py = y0+j; if(px<0||py<0||px>=w||py>=h) continue;
+      const k = (py*w+px)*4, a = s[k+3]*wt; r += s[k]*a; g += s[k+1]*a; b += s[k+2]*a; al += a;
+    }
+    if(!al) continue;
+    const k = (Y*out.width+X)*4; d[k] = r/al; d[k+1] = g/al; d[k+2] = b/al; d[k+3] = al;
+  }
+  o.putImageData(im,0,0);
+  /* ほっぺの赤み */
+  o.globalCompositeOperation = 'source-atop';
+  for(const [ex,side] of [[ax,-1],[bx,1]]){
+    const cx = ex+side*14+pad, cy = (side<0 ? ay : by)+drop+32, g = o.createRadialGradient(cx,cy,0,cx,cy,22);
+    g.addColorStop(0,'rgba(255,86,90,0.5)'); g.addColorStop(1,'rgba(255,96,90,0)');
+    o.fillStyle = g; o.fillRect(cx-22,cy-22,44,44);
+  }
+  return out;
+}
 const figureImg = FIGURES.map(f => { const img = new Image(); img.src = f.src; return img; });
 const childH = n => Math.round(NECK[n] + (FIGURES[n].h-NECK[n])*CHILD.long);
+const childW = n => FIGURES[n].w + CHILD.pad*2;
 function childCanvas(n){
-  const {w,h} = FIGURES[n], img = figureImg[n], neck = NECK[n], cv = document.createElement('canvas');
-  cv.width = w; cv.height = childH(n);
+  const {w,h} = FIGURES[n], neck = NECK[n], src = document.createElement('canvas'), cv = document.createElement('canvas');
+  src.width = w; src.height = h;
+  const sx_ = src.getContext('2d', {willReadFrequently:true});
+  sx_.drawImage(figureImg[n], 0,0);
+  if(BEARD[n]) shave(sx_, w, h, BEARD[n]);
+  cv.width = childW(n); cv.height = childH(n);
   const x = cv.getContext('2d');
-  x.drawImage(img, 0,0,w,neck, 0,0,w,neck);
+  x.drawImage(babyFace(n, src, w, h), 0,0);
   for(let y=neck; y<cv.height; y++){
     const sy = neck + (y-neck)/CHILD.long, dw = w*(1-(1-CHILD.wide)*Math.min(1,(y-neck)/22));
-    x.drawImage(img, 0,sy,w,Math.min(1/CHILD.long, h-sy), (w-dw)/2,y,dw,1);
+    x.drawImage(src, 0,sy,w,Math.min(1/CHILD.long, h-sy), (cv.width-dw)/2,y,dw,1);
   }
   return cv;
 }
@@ -44,7 +122,7 @@ class Avatar{
   build(a){
     for(const c of [...this.root.children]){ if(c.isSprite){ c.material.dispose(); c.removeFromParent(); } else disposeGroup(c); }
     const n = FIGURES[a.figure] ? a.figure : DEFAULT_AVATAR.figure, f = FIGURES[n], child = a.age==='child', k = PX*(child ? 0.9 : 1);
-    this.size = [f.w*k, (child ? childH(n) : f.h)*k];
+    this.size = [(child ? childW(n) : f.w)*k, (child ? childH(n) : f.h)*k];
     this.sprite = new THREE.Sprite(new THREE.SpriteMaterial({map:textureOf(n, child), alphaTest:0.45, toneMapped:false}));
     this.sprite.center.set(0.5, 0.012);
     this.sprite.scale.set(...this.size, 1);
