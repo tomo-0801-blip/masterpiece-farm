@@ -602,7 +602,7 @@ function setupView(){
 }
 function wardrobeHtml(){
   return `<div class="opts ages">${[['adult','大人'],['child','子ども']].map(([v,n])=>`<button type="button" data-age="${v}" aria-pressed="${S.avatar.age===v}">${n}</button>`).join('')}</div>
-    <div class="presets">${FIGURE_NAMES.map((n,i)=>`<button type="button" data-preset="${i}" aria-pressed="${S.avatar.figure===i}"><img src="${FIGURES[i].src}" alt=""><span>${n}</span></button>`).join('')}</div>`;
+    <div class="presets">${FIGURE_NAMES.map((n,i)=>`<button type="button" data-preset="${i}" aria-pressed="${S.avatar.figure===i}"><img src="${figureSrc(i, S.avatar.age==='child')}" alt=""><span>${n}</span></button>`).join('')}</div>`;
 }
 
 /* ---------- たぴログの画面 ---------- */

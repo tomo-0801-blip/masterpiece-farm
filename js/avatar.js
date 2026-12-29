@@ -1,16 +1,39 @@
 /* 分身。お手本の絵を1枚の立ち絵として立たせ、傾き・弾み・伸び縮みで動きを表す。 */
 'use strict';
 const PX = 0.0056;                       // 絵の1ドットの大きさ
-const figureTex = [];
-function textureOf(n){
-  if(!figureTex[n]){
-    const img = new Image(), tex = new THREE.Texture(img);
-    tex.encoding = THREE.sRGBEncoding;
-    img.onload = () => { tex.needsUpdate = true; };
-    img.src = FIGURES[n].src;
-    figureTex[n] = tex;
+/* 子どもの体型：あごより上（頭）はそのまま、胴と脚だけを短く細くする。NECK は各人のあごの高さ（絵のドット） */
+const NECK = [190,183,190,196,185,182,188,188,185,185];
+const CHILD = {long:0.6, wide:0.8};
+const figureImg = FIGURES.map(f => { const img = new Image(); img.src = f.src; return img; });
+const childH = n => Math.round(NECK[n] + (FIGURES[n].h-NECK[n])*CHILD.long);
+function childCanvas(n){
+  const {w,h} = FIGURES[n], img = figureImg[n], neck = NECK[n], cv = document.createElement('canvas');
+  cv.width = w; cv.height = childH(n);
+  const x = cv.getContext('2d');
+  x.drawImage(img, 0,0,w,neck, 0,0,w,neck);
+  for(let y=neck; y<cv.height; y++){
+    const sy = neck + (y-neck)/CHILD.long, dw = w*(1-(1-CHILD.wide)*Math.min(1,(y-neck)/22));
+    x.drawImage(img, 0,sy,w,Math.min(1/CHILD.long, h-sy), (w-dw)/2,y,dw,1);
   }
-  return figureTex[n];
+  return cv;
+}
+const figureTex = {};
+function textureOf(n, child){
+  const key = n+(child?'c':'');
+  if(!figureTex[key]){
+    const img = figureImg[n], tex = new THREE.Texture(img);
+    tex.encoding = THREE.sRGBEncoding;
+    const ready = () => { if(child) tex.image = childCanvas(n); tex.needsUpdate = true; };
+    if(img.complete && img.naturalWidth) ready(); else img.addEventListener('load', ready);
+    figureTex[key] = tex;
+  }
+  return figureTex[key];
+}
+/* 選ぶ画面の小さな絵 */
+const childSrc = [];
+function figureSrc(n, child){
+  if(!child || !figureImg[n].naturalWidth) return FIGURES[n].src;
+  return childSrc[n] || (childSrc[n] = childCanvas(n).toDataURL());
 }
 class Avatar{
   constructor(){
@@ -20,9 +43,9 @@ class Avatar{
   }
   build(a){
     for(const c of [...this.root.children]){ if(c.isSprite){ c.material.dispose(); c.removeFromParent(); } else disposeGroup(c); }
-    const n = FIGURES[a.figure] ? a.figure : DEFAULT_AVATAR.figure, f = FIGURES[n], k = PX*(a.age==='child' ? 0.76 : 1);
-    this.size = [f.w*k, f.h*k];
-    this.sprite = new THREE.Sprite(new THREE.SpriteMaterial({map:textureOf(n), alphaTest:0.45, toneMapped:false}));
+    const n = FIGURES[a.figure] ? a.figure : DEFAULT_AVATAR.figure, f = FIGURES[n], child = a.age==='child', k = PX*(child ? 0.9 : 1);
+    this.size = [f.w*k, (child ? childH(n) : f.h)*k];
+    this.sprite = new THREE.Sprite(new THREE.SpriteMaterial({map:textureOf(n, child), alphaTest:0.45, toneMapped:false}));
     this.sprite.center.set(0.5, 0.012);
     this.sprite.scale.set(...this.size, 1);
     this.sprite.material.color.set(this.light);
