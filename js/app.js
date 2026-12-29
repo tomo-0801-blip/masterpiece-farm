@@ -382,6 +382,35 @@ function flush(){ const jobs = [current, ...queue].filter(Boolean); queue = []; 
 const canPay = cost => Object.entries(cost).every(([k,n])=>S.res[k]>=n);
 const pay = cost => Object.entries(cost).forEach(([k,n])=>S.res[k]-=n);
 const costText = cost => Object.entries(cost).map(([k,n])=>`${RES[k].name}${n}`).join('・');
+/* 材料が足りないとき、次にすることを1つだけ選ぶ。今日まだ受け取っていないものから選ぶ */
+function nextSource(lack){
+  const d = S.log[today()] || {done:[], rewarded:[], care:[]}, list = [];
+  const add = (rw, order, item) => {
+    const got = Object.keys(lack).filter(k=>rw[k]);
+    if(got.length) list.push({...item, order, types:got.length, sum:got.reduce((a,k)=>a+Math.min(rw[k],lack[k]),0), gain:got.map(k=>`${RES[k].name}+${rw[k]}`).join('・')});
+  };
+  if(lack.coin){
+    const ripe = activePlots().find(i=>S.plots[i]?.stage===5);
+    if(ripe!==undefined) add({coin:CROPS[S.plots[ripe].crop].coin*(S.plots[ripe].variety?2:1)}, 0, {label:`${cropName(S.plots[ripe])}を収穫する`, attr:`data-harvest="${ripe}"`});
+  }
+  for(const h of S.habits) if(!d.done.includes(h.id) && !d.rewarded.includes(h.id))
+    add(REWARDS[h.kind]||REWARDS.custom, 1, {label:`たぴログで「${esc(h.name)}」をチェックする`, attr:`data-nav="habit" data-find="${h.id}"`});
+  if((d.care||[]).length < SELFCARE.length) add(REWARDS.selfcare, 2, {label:'セルフケアを1つやる', attr:'data-nav="care"'});
+  if(!d.lesson) add(REWARDS.lesson, 3, {label:'レッスンを受けた日に記録する', attr:'data-nav="habit" data-find="lesson"'});
+  /* レッスンは実際に受けた日だけなので、ほかに方法がないときに出す */
+  return list.sort((a,b)=>(a.order===3)-(b.order===3) || b.types-a.types || b.sum-a.sum || a.order-b.order)[0];
+}
+/* 「何がいくつ足りないか」と「次に押すボタン」 */
+function nextBox(cost, goal, button){
+  const lack = {};
+  for(const [k,n] of Object.entries(cost)) if(S.res[k]<n) lack[k] = n-S.res[k];
+  const short = Object.keys(lack).length, src = short ? nextSource(lack) : null;
+  const rows = Object.entries(cost).map(([k,n])=>`<li class="${lack[k]?'ng':'ok'}">${svg(RICON[k])}<span>${RES[k].name} ${n}</span><em>${lack[k]?`あと${lack[k]}`:'あります'}</em></li>`).join('');
+  return `<div class="next"><h3>${short?`${goal}まで、あと ${costText(lack)}`:`${goal}の準備ができています`}</h3>
+    ${rows?`<ul>${rows}</ul>`:'<p class="note">材料は要りません。水路の水が入ります。</p>'}
+    ${!short ? button : src ? `<p class="do">次にすること</p><button type="button" class="main" ${src.attr}>${src.label}<small>${src.gain}</small></button>`
+      : '<p class="do">今日もらえる分は受け取り済みです。明日また記録すると増えます。</p>'}</div>`;
+}
 const cropName = p => { const v = VARIETIES.find(x=>x.id===p.variety); return v ? v.name : CROPS[p.crop].name; };
 function act(i, anim, secs, after, pos){
   queue.push({i,anim,secs,after,pos}); pump();
@@ -737,14 +766,13 @@ const VIEWS = {
       const list = isPaddy(i) ? [{crop:'rice', variety:null, name:'お米'}] : [...Object.keys(CROPS).filter(c=>c!=='rice').map(c=>({crop:c, variety:null, name:CROPS[c].name})),
         ...VARIETIES.filter(v=>v.season ? v.season===season() : S.varieties.includes(v.id)).map(v=>({crop:v.crop, variety:v.id, name:v.name, tag:v.season?'季節限定':'希少'}))];
       const ok = canPay(PLANT_COST);
-      return [isPaddy(i)?'田植えをする':'種をまく', `<p class="note">${costText(PLANT_COST)}を使います。${ok?'':'足りないときは、休息の記録で土、レッスンの記録で種が届きます。'}</p>
+      return [isPaddy(i)?'田植えをする':'種をまく', `${ok?`<p class="note">育てるものを選んでください。${costText(PLANT_COST)}を使います。</p>`:nextBox(PLANT_COST, isPaddy(i)?'田植え':'種まき', '')}
         <div class="crops">${list.map(c=>`<button type="button" data-plant="${c.crop}" data-variety="${c.variety||''}" ${ok?'':'disabled'}><i style="background:${hex(c.variety?VARIETIES.find(v=>v.id===c.variety).color:{tomato:0xe8432a,carrot:0xf5801f,broccoli:0x4c8c38,potato:0xd9aa63,pumpkin:0xf0861f,corn:0xf8cf35,eggplant:0x532a7d,cabbage:0x9cc970,strawberry:0xe8293f,apple:0xd9322b,rice:0xe8bd3c}[c.crop])}"></i>${c.name}${c.tag?`<small>${c.tag}</small>`:''}</button>`).join('')}</div>`];
     }
     const cost = p.stage<5 ? careCost(i) : null;
     return [cropName(p), `<ol class="stages">${stagesOf(p).map((n,k)=>`<li class="${k<p.stage?'past':k===p.stage?'now':''}">${n}</li>`).join('')}</ol>
-      ${cost ? `<p class="note">次の「${stagesOf(p)[p.stage+1]}」には ${Object.keys(cost).length?`${costText(cost)} が必要です。`:'材料は要りません（水路の水が入ります）。'}${canPay(cost)?'':'今は足りません。たぴログやセルフケアで増やせます。枯れることはないので、ゆっくりで大丈夫です。'}</p>
-        <button type="button" class="main" data-care="${i}" ${canPay(cost)?'':'disabled'}>お世話する</button>
-        ${canPay(cost)?'':'<button type="button" class="sub" data-nav="habit">たぴログを開く</button>'}`
+      ${cost ? nextBox(cost, `「${stagesOf(p)[p.stage+1]}」`, `<button type="button" class="main" data-care="${i}">お世話する</button>`)
+        + (canPay(cost)?'':'<p class="note">枯れることはないので、ゆっくりで大丈夫です。</p>')
       : `<p class="note">${isPaddy(i)?'穂が黄金色に実りました。':'食べごろです。'}</p><button type="button" class="main" data-harvest="${i}">${isPaddy(i)?'稲刈りをする':'収穫する'}</button>`}`];
   },
   news(){
@@ -794,13 +822,12 @@ const VIEWS = {
       <button type="button" class="sub" data-rename-farm>ニックネームを変える</button>
       ${isOwner()||S.trial ? `<h3>おためしモード</h3><p class="note">${S.trial?'終了すると、始める前の農園に戻ります。たぴログの記録は残ります。':'ポイントが999、レベル10になります。今の農園は保管して、終了すると戻ります。'}</p><button type="button" class="main" data-trial>${S.trial?'おためしを終了する':'おためしを始める'}</button>` : ''}`];
   },
-  paddy(){ return ['田んぼ', `<p class="note">農園レベル${PADDY.level}で、田んぼ4枚に水が入ります。今はレベル${level()}で、あと${Math.max(0,(PADDY.level-1)*60-S.xp)}の経験値です。習慣チェックやお世話をすると増えます。</p><button type="button" class="main" data-nav="habit">たぴログを開く</button>`]; },
+  paddy(){ return ['田んぼ', `<p class="note">農園レベル${PADDY.level}で、田んぼ4枚に水が入ります。今はレベル${level()}で、あと${Math.max(0,(PADDY.level-1)*60-S.xp)}の経験値です。習慣チェックやお世話をすると増えます。</p><p class="note">水路は田んぼが開いたあと、田んぼの画面の上にある「水路を掘る」から掘れます。</p><button type="button" class="main" data-nav="habit">たぴログを開く</button>`]; },
   canal(){
-    const n = S.canal||0, ok = canPay(CANAL.cost);
+    const n = S.canal||0;
     return ['水路', `<ol class="stages">${Array.from({length:CANAL.segments},(_,k)=>`<li class="${k<n?'past':k===n?'now':''}">${k+1}区間</li>`).join('')}</ol>` +
       (canalDone() ? '<p class="note">川の水が田んぼまで届いています。稲の水やりに水は要りません。</p>'
-      : `<p class="note">川から田んぼまで掘ります。全部つながると、稲の水やりに水が要らなくなります。1区間に ${costText(CANAL.cost)} を使います。${ok?'':'今は足りません。歩いた記録で太陽、レッスンや収穫でコインが増えます。'}</p>
-        <button type="button" class="main" data-dig ${ok?'':'disabled'}>鍬で1区間掘る</button>${ok?'':'<button type="button" class="sub" data-nav="habit">たぴログを開く</button>'}`)];
+      : `<p class="note">全${CANAL.segments}区間。全部つながると、稲の水やりに水が要らなくなります。</p>` + nextBox(CANAL.cost, `${n+1}区間目を掘る`, `<button type="button" class="main" data-dig>鍬で${n+1}区間目を掘る</button>`))];
   },
   land(){ return ['これから広がる土地', `<p class="note">今月、1日${GOALS.perDay}つ以上チェックした日が${GOALS.monthDays}日になると、畑が3区画増えます。今は${monthDays()}日です。休んだ日があっても、農園は減りません。</p><button type="button" class="main" data-nav="habit">たぴログを開く</button>`]; }
 };
@@ -821,7 +848,15 @@ document.addEventListener('click', e=>{
   if('dig' in d) return dig();
   if(b.id==='areabtn'){ goArea(area==='paddy'?'farm':'paddy'); if(area==='paddy' && !paddyOpen()) open('paddy'); return; }
   if(b.id==='viewbtn'){ S.view = rich() ? 'flat' : 'rich'; save(); buildScene(); cam = null; renderViewBtn(); return; }
-  if(d.nav) return open(d.nav);
+  if(d.nav){
+    open(d.nav);
+    /* たぴログは、押す場所まで送って目立たせる */
+    if(d.find){
+      const el = d.find==='lesson' ? document.querySelector('#sheetbody [data-lesson]') : document.querySelector(`#sheetbody [data-habit="${d.find}"]`);
+      if(el){ el.scrollIntoView({block:'center'}); el.classList.add('find'); }
+    }
+    return;
+  }
   if('renameFarm' in d) return startSetup(false);
   if('trial' in d) return toggleTrial();
   if(d.step) return setupStep(+d.step);

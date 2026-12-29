@@ -268,3 +268,18 @@ body[data-tab] #canalbtn{display:none}
 /* 指で押すときの待ちや、二度押しの拡大を防ぐ */
 button,#labels{touch-action:manipulation}
 #labels button{touch-action:none}
+
+/* 次にすること */
+.next{background:#fff;border-radius:18px;padding:12px 14px;margin:8px 0;box-shadow:0 3px 0 var(--line)}
+.next h3{margin:0 0 8px;font-size:16px;line-height:1.5}
+.next ul{list-style:none;padding:0;margin:0}
+.next li{display:flex;align-items:center;gap:8px;padding:5px 0;font-weight:700;font-size:14px}
+.next li svg{width:20px;height:20px;flex:none}
+.next li span{flex:1}
+.next li em{font-style:normal;font-size:13px}
+.next li.ok em{color:var(--leaf)}
+.next li.ng em{color:#c2452d}
+.next .do{margin:10px 0 0;font-size:12.5px;font-weight:700;color:var(--sub)}
+.next .do+.main{margin-top:6px}
+.next .main small{display:block;font-size:11.5px;font-weight:400;opacity:.9}
+.find{outline:3px solid #f08a1d;outline-offset:2px}
