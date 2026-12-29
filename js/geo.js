@@ -137,7 +137,7 @@ class Batch{
     const dark = o.dark ?? 0.12, sw = o.sway || 0;
     for(let i=0;i<P.count;i++){
       _v.fromBufferAttribute(P,i);
-      const f = 1 - dark*(1-(_v.y-y0)/yh);
+      const f = (1 - dark*(1-(_v.y-y0)/yh)) * (geo.attributes.shade ? geo.attributes.shade.getX(i) : 1);
       if(ts){
         /* 面の向きに合わせて模様を貼る。大きさが変わっても目の細かさは同じ */
         const ax = Math.abs(N.getX(i)), ay = Math.abs(N.getY(i)), az = Math.abs(N.getZ(i));
