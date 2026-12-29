@@ -19,10 +19,11 @@ function fresh(){
 let S = fresh(), canSave = true;
 try{ const raw = localStorage.getItem(KEY); if(raw) S = {...S, look:0, ...JSON.parse(raw)}; }catch(_){ canSave = false; }
 /* 2026-12: アバターを指定のイラスト風の見た目に一度だけ切り替える（あとから自由に変えられる） */
-if(S.look!==1){ S.avatar = {...DEFAULT_AVATAR}; S.look = 1; }
-/* あとから増えた項目（性別・大人子ども・持ち物など）を足す */
-S.avatar = {...DEFAULT_AVATAR, ...S.avatar};
-if(S.avatar.skin===0xffe0c7) S.avatar.skin = DEFAULT_AVATAR.skin;
+/* 2026-12: アバターは10人から選ぶ形に。以前の服の形から、近い人を割り当てる */
+if(S.avatar?.figure===undefined){
+  const old = S.avatar||{}, near = {jacket:0, tank:1, hoodie:old.hat==='backcap'?2:9, overalls:3, knit:4, tee:5, blouse:6, zip:7, coat:8}[old.topStyle];
+  S.avatar = {figure:near ?? DEFAULT_AVATAR.figure, age:old.age||DEFAULT_AVATAR.age};
+}
 function save(){ try{ localStorage.setItem(KEY, JSON.stringify(S)); }catch(_){ canSave = false; } }
 const day = (k=today()) => S.log[k] || (S.log[k] = {done:[], rewarded:[], care:[], lesson:false, memo:''});
 const level = () => Math.floor(S.xp/60)+1;
@@ -83,6 +84,7 @@ function applyLight(){
   if(rich() && timeOfDay()==='day') sun.position.set(8,19,13);
   hemi.color.set(t.hs); hemi.groundColor.set(t.hg); hemi.intensity = t.hi*(rich()?0.84:1);
   if(rich() && timeOfDay()==='day'){ hemi.color.set(0xd4e8ff); hemi.groundColor.set(0x8a8796); }
+  avatar.tint({night:0xaab6dc, evening:0xffe6cc}[timeOfDay()] || 0xffffff);
   if(scenery) scenery.winMat.emissiveIntensity = t.win;
   $('sky').className = timeOfDay();
 }
@@ -367,7 +369,7 @@ function addXp(n){
   const before = level(); S.xp += n;
   if(level()>before){
     const paddy = before < PADDY.level && paddyOpen();
-    toast(paddy ? `農園レベル${level()}になりました。田んぼが使えるようになりました` : `農園レベル${level()}になりました。新しい着せ替えを確かめてみてください`); avatar.anim==='idle' && avatar.play('joy',1.8);
+    toast(paddy ? `農園レベル${level()}になりました。田んぼが使えるようになりました` : `農園レベル${level()}になりました。これからも農園を育てていきましょう`); avatar.anim==='idle' && avatar.play('joy',1.8);
     if(paddy) setTimeout(()=>{ buildScene(); renderAreaBtn(); if(ui.tab==='paddy') close(); else renderSheet(); renderCareBtn(); }, 0);
   }
   save(); renderHud();
@@ -505,7 +507,7 @@ function finishCare(el){
 }
 
 /* ---------- 画面 ---------- */
-const ui = {date:null, month:null, draft:{type:'ピラティス', name:'', min:''}, tab:'farm', plot:0, cat:'すべて', careId:null, newsId:null, wardrobe:'preset', editing:false, delId:null};
+const ui = {date:null, month:null, draft:{type:'ピラティス', name:'', min:''}, tab:'farm', plot:0, cat:'すべて', careId:null, newsId:null, editing:false, delId:null};
 let practice = null;
 function stopPractice(){ clearInterval(practice?.h); practice = null; if(!busy) avatar.rest(); }
 const ICON = {
@@ -599,28 +601,8 @@ function setupView(){
     <div class="pair"><button type="button" class="sub" data-step="2">戻る</button><button type="button" class="main" data-begin ${ui.crop?'':'disabled'}>農園をはじめる</button></div>`];
 }
 function wardrobeHtml(){
-  const W = WARDROBE[ui.wardrobe];
-  return `<div class="chips">${Object.entries(WARDROBE).map(([k,v])=>`<button type="button" data-ward="${k}" aria-pressed="${ui.wardrobe===k}">${v.label}</button>`).join('')}</div>
-      ${ui.wardrobe==='preset' ? presetHtml() : ''}<div class="opts ${W.color?'colors':''}">${W.opts.map(([val,name,lv])=>{ const locked = lv && level()<lv, on = S.avatar[ui.wardrobe]===val;
-        return `<button type="button" data-wear="${val}" aria-pressed="${on}" ${locked?'disabled':''} aria-label="${W.label} ${name}">${W.color?`<i style="background:${hex(val)}"></i>`:name}${locked?`<small>Lv${lv}</small>`:''}</button>`; }).join('')}</div>`;
-}
-
-/* 見本の小さな絵。最初に開いたときに一度だけ描く */
-let thumbs = null;
-function drawThumbs(){
-  const r = new THREE.WebGLRenderer({antialias:true, alpha:true, preserveDrawingBuffer:true});
-  r.setSize(150,200); r.outputEncoding = renderer.outputEncoding;
-  const sc = new THREE.Scene(), cam = new THREE.PerspectiveCamera(24, 0.75, 0.1, 20), a = new Avatar();
-  sc.add(new THREE.HemisphereLight(0xfff6ea, 0xc2a98a, 0.92));
-  const sun = new THREE.DirectionalLight(0xfff0d8, 0.52); sun.position.set(-2.5,3,4); sc.add(sun); sc.add(a.root);
-  cam.position.set(0,1.35,5.75); cam.lookAt(0,1.16,0);
-  const out = PRESETS.map(p=>{ a.build(p.look); a.update(0); a.root.rotation.y = 0.36; r.render(sc,cam); return r.domElement.toDataURL(); });
-  disposeGroup(a.root); r.dispose(); r.forceContextLoss();
-  return out;
-}
-function presetHtml(){
-  thumbs = thumbs || drawThumbs();
-  return `<div class="presets">${PRESETS.map((p,i)=>`<button type="button" data-preset="${i}"><img src="${thumbs[i]}" alt=""><span>${p.name}</span></button>`).join('')}</div>`;
+  return `<div class="opts ages">${[['adult','大人'],['child','子ども']].map(([v,n])=>`<button type="button" data-age="${v}" aria-pressed="${S.avatar.age===v}">${n}</button>`).join('')}</div>
+    <div class="presets">${FIGURE_NAMES.map((n,i)=>`<button type="button" data-preset="${i}" aria-pressed="${S.avatar.figure===i}"><img src="${FIGURES[i].src}" alt=""><span>${n}</span></button>`).join('')}</div>`;
 }
 
 /* ---------- たぴログの画面 ---------- */
@@ -881,9 +863,7 @@ document.addEventListener('click', e=>{
   if('lesson' in d) return lesson(b);
   if('edit' in d){ ui.editing = !ui.editing; ui.delId = null; return renderSheet(); }
   if(d.del){ if(ui.delId===d.del){ S.habits = S.habits.filter(h=>h.id!==d.del); ui.delId = null; save(); } else ui.delId = d.del; return renderSheet(); }
-  if(d.ward){ ui.wardrobe = d.ward; return renderSheet(); }
-  if(d.preset!==undefined){ S.avatar = {...PRESETS[+d.preset].look, age:S.avatar.age}; save(); avatar.build(S.avatar); if(!busy) avatar.play('joy',0.9); return renderSheet(); }
-  if(d.wear!==undefined){ const k = ui.wardrobe, val = WARDROBE[k].opts.find(o=>String(o[0])===d.wear)[0]; S.avatar[k] = val; save(); avatar.build(S.avatar); if(!busy) avatar.play('joy',0.9); return renderSheet(); }
+  if(d.preset!==undefined || d.age){ if(d.age) S.avatar.age = d.age; else S.avatar.figure = +d.preset; save(); avatar.build(S.avatar); if(!busy) avatar.play('joy',0.9); return renderSheet(); }
   if(d.roof!==undefined){ const i = +d.roof; if(!S.roofs.includes(i)){ if(S.res.coin<ROOFS[i][2]) return; S.res.coin -= ROOFS[i][2]; S.roofs.push(i); } S.roof = i; save(); buildScene(); renderHud(); return renderSheet(); }
   if(d.decor){ const it = DECOR.find(x=>x.id===d.decor); S.owned = S.owned||[];
     if(S.decor.includes(it.id)) S.decor = S.decor.filter(x=>x!==it.id);
@@ -936,7 +916,6 @@ function frame(now){
   if(!busy && avatar.anim!=='walk' && !(ui.tab==='care'&&ui.careId) && avatar.root.position.y>0){
     const [x,z] = LAYOUT[layoutName].avatar; avatar.root.position.set(x,0,z);
   }
-  avatar.clasp = ui.tab==='avatar' || ui.tab==='setup';
   avatar.update(dt);
   for(const g of growing){ g.t += dt; const k = Math.min(1,g.t/0.7); g.g.scale.setScalar(1.15*(0.75+0.25*(k+Math.sin(k*Math.PI)*0.4))); }
   growing = growing.filter(g=>g.t<0.7);

@@ -81,39 +81,9 @@ const SELFCARE = [
   {id:'full', cat:'全身', title:'大きく伸びて脱力', min:3, pose:'full', goal:'全身をのばして目を覚ます', steps:['両腕を横から上へ持ち上げる','指先を遠くへ伸ばし、左右にゆっくり傾ける','息を吐きながら腕を下ろす。5回'], video:''}
 ];
 
-/* アバター。lv はその農園レベルで使えるようになる。 */
-const WARDROBE = {
-  preset:{label:'見本', opts:[]},
-  gender:{label:'性別', opts:[['f','女性'],['m','男性']]},
-  age:{label:'大人・子ども', opts:[['adult','大人'],['child','子ども']]},
-  face:{label:'顔', opts:[['smile','にっこり'],['grin','えがお'],['laugh','大わらい'],['calm','おだやか'],['round','ぱっちり'],['wink','ウインク']]},
-  hairStyle:{label:'髪型', opts:[['short','ショート'],['spiky','ツンツン'],['fluffy','ふんわり'],['curly','くるくる'],['bob','ボブ'],['bun','おだんご'],['pony','ポニーテール'],['long','ロング'],['wave','ゆるウェーブ']]},
-  hairColor:{label:'髪色', color:true, opts:[[0x3a2a22,'黒茶'],[0x6b432b,'栗色'],[0x7a4a31,'ミルクブラウン'],[0xa8713d,'明るい茶'],[0x1d1b1f,'黒'],[0x9b9a9e,'グレー'],[0x8a3f36,'赤茶'],[0xc0a983,'アッシュベージュ'],[0xd57f93,'ピンク']]},
-  skin:{label:'肌の色', color:true, opts:[[0xffd2a2,'1'],[0xf6cba6,'2'],[0xe2ab7e,'3'],[0xbd8259,'4'],[0x8a5a3c,'5']]},
-  topStyle:{label:'服', opts:[['tee','Tシャツ'],['tank','スポーツウェア'],['jacket','ジャケット'],['hoodie','パーカー'],['knit','ニット'],['zip','ジップ上着'],['overalls','オーバーオール'],['blouse','ブラウス'],['coat','白衣'],['twist','ねじりの長袖']]},
-  top:{label:'服の色', color:true, opts:[[0x9daa8c,'セージ'],[0xf4efe4,'生成り'],[0x5f8f7b,'深緑'],[0xd9735b,'れんが'],[0x39435c,'紺'],[0x2f2f34,'黒'],[0xd8a12f,'からし'],[0xc88bb0,'藤色',5]]},
-  bottomStyle:{label:'ボトムス', opts:[['pants','パンツ'],['shorts','ハーフパンツ'],['leggings','レギンス'],['skirt','ロングスカート']]},
-  bottom:{label:'ボトムスの色', color:true, opts:[[0x44546f,'紺'],[0x2f2f34,'黒'],[0xb9a58a,'ベージュ'],[0x6d7f54,'オリーブ'],[0x5f8058,'緑'],[0x7d5f62,'モカ'],[0x8c4a55,'ワイン',4]]},
-  shoes:{label:'靴', color:true, opts:[[0x7a5138,'革'],[0xf5f2ea,'白'],[0x33363d,'黒'],[0xd6604d,'赤',2]]},
-  hat:{label:'帽子', opts:[['none','なし'],['straw','麦わら帽子'],['cap','キャップ'],['backcap','うしろかぶり'],['band','ヘアバンド'],['beret','ベレー帽',4],['crown','花かんむり',6]]},
-  acc:{label:'めがね・飾り', opts:[['none','なし'],['glasses','丸めがね'],['headphones','ヘッドホン'],['beard','あごひげ'],['scarf','スカーフ',2],['flower','髪かざり',3],['towel','首かけタオル',5]]},
-  item:{label:'持ち物', opts:[['none','なし'],['backpack','リュック'],['camera','カメラ'],['mat','ヨガマット'],['basket','野菜かご'],['book','本'],['laptop','パソコン']]}
-};
-const DEFAULT_AVATAR = {gender:'f', age:'adult', hairStyle:'wave', hairColor:0x7a4a31, skin:0xffd2a2, face:'grin', topStyle:'twist', top:0x9daa8c, bottomStyle:'pants', bottom:0x2f2f34, shoes:0xf5f2ea, hat:'none', acc:'none', item:'none'};
-/* 見本。選んだあとで1つずつ変えられる */
-const look = (name, o) => ({name, look:{...DEFAULT_AVATAR, face:'smile', ...o}});
-const PRESETS = [
-  look('おでかけ', {gender:'m', hairStyle:'fluffy', hairColor:0x3a2a22, topStyle:'jacket', top:0x39435c, bottom:0x2f2f34, item:'backpack'}),
-  look('ヨガ', {hairStyle:'bun', hairColor:0x6b432b, face:'laugh', topStyle:'tank', top:0xf4efe4, bottomStyle:'leggings', bottom:0x7d5f62, item:'mat'}),
-  look('パーカー', {gender:'m', hairStyle:'short', hairColor:0x3a2a22, topStyle:'hoodie', top:0xf4efe4, bottomStyle:'shorts', shoes:0x33363d, hat:'backcap', acc:'headphones', item:'backpack'}),
-  look('畑しごと', {hairStyle:'bob', hairColor:0x8a3f36, face:'grin', topStyle:'overalls', top:0xf4efe4, bottom:0x5f8058, shoes:0x7a5138, hat:'straw', item:'basket'}),
-  look('カメラ', {gender:'m', hairStyle:'curly', hairColor:0x1d1b1f, topStyle:'knit', top:0xf4efe4, shoes:0x7a5138, acc:'glasses', item:'camera'}),
-  look('スポーツ', {gender:'m', hairStyle:'spiky', hairColor:0xa8713d, face:'laugh', topStyle:'tee', top:0x2f2f34, bottomStyle:'shorts', hat:'band'}),
-  look('読書', {hairStyle:'bob', hairColor:0xd57f93, topStyle:'blouse', top:0xf4efe4, bottomStyle:'skirt', bottom:0x7d5f62, shoes:0x7a5138, item:'book'}),
-  look('アウトドア', {gender:'m', hairStyle:'short', hairColor:0x3a2a22, topStyle:'zip', top:0xd8a12f, bottom:0x6d7f54, shoes:0x7a5138, hat:'cap', acc:'beard', item:'backpack'}),
-  look('白衣', {hairStyle:'bun', hairColor:0x1d1b1f, topStyle:'coat', top:0xf4efe4, shoes:0x33363d, item:'laptop'}),
-  look('のんびり', {gender:'m', hairStyle:'fluffy', hairColor:0xc0a983, topStyle:'hoodie', top:0x2f2f34})
-];
+/* アバター。10人から選ぶ。絵は figures.js（同じ順番） */
+const FIGURE_NAMES = ['おでかけ','ヨガ','パーカー','畑しごと','カメラ','スポーツ','読書','アウトドア','白衣','のんびり'];
+const DEFAULT_AVATAR = {figure:3, age:'adult'};
 
 const ROOFS = [[0x3f8279,'青緑',0],[0xb8573f,'れんが',80],[0x55689a,'藍',80],[0x6b5847,'こげ茶',80]];
 const DECOR = [
